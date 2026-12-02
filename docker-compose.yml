@@ -9,7 +9,7 @@ services:
       - LANGUAGETOOL_URL=http://languagetool:8010
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
-      - GEMINI_MODEL=gemini-1.5-flash
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - ENABLE_LLM=true
       - DATABASE_URL=postgresql://tcc_user:tcc_pass@db:5432/tcc_db
     depends_on:

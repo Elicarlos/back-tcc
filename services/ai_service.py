@@ -9,7 +9,43 @@ if settings.GEMINI_API_KEY:
     genai.configure(api_key=settings.GEMINI_API_KEY)
 
 _modelo_gemini_cache = None
+_modelos_candidatos_cache: List[str] = []
 _gemini_semaphore = asyncio.Semaphore(1)
+
+MODELOS_PADRAO_PRIORIDADE = [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-flash-latest",
+    "gemini-2.5-pro",
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+]
+
+
+def _extrair_json_seguro(texto: str) -> Optional[Dict]:
+    """Extrai e faz parse de um objeto JSON retornado pelo Gemini sem corromper chaves aninhadas."""
+    if not texto:
+        return None
+    limpo = texto.strip()
+    if "```json" in limpo:
+        limpo = limpo.split("```json", 1)[1].split("```", 1)[0].strip()
+    elif "```" in limpo:
+        limpo = limpo.split("```", 1)[1].split("```", 1)[0].strip()
+
+    try:
+        parsed = json.loads(limpo)
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        inicio = limpo.find("{")
+        fim = limpo.rfind("}")
+        if inicio != -1 and fim != -1 and fim > inicio:
+            try:
+                parsed = json.loads(limpo[inicio : fim + 1])
+                return parsed if isinstance(parsed, dict) else None
+            except json.JSONDecodeError:
+                return None
+        return None
+
 
 def listar_modelos_disponiveis():
     """Lista todos os modelos disponíveis na API"""
@@ -27,75 +63,69 @@ def listar_modelos_disponiveis():
         return []
 
 
-def obter_modelo_gemini():
-    """Obtém um modelo Gemini válido, preferindo o configurado e fallbacks, sem chamadas de teste HTTP desnecessárias"""
-    global _modelo_gemini_cache
-    
-    if _modelo_gemini_cache is not None:
-        return _modelo_gemini_cache
-    
-    modelo_preferencial = settings.GEMINI_MODEL or "gemini-2.5-flash"
+def obter_candidatos_gemini() -> List[str]:
+    """Monta lista ordenada de modelos Gemini válidos, priorizando modelos 2.5 ativos."""
+    global _modelos_candidatos_cache
+    if _modelos_candidatos_cache:
+        return _modelos_candidatos_cache
+
+    modelo_preferencial = (settings.GEMINI_MODEL or "gemini-2.5-flash").strip()
     modelos_disponiveis = listar_modelos_disponiveis()
-    
-    # 1. Se conseguirmos listar modelos e a API KEY for válida, procuramos compatibilidade direta
+    candidatos: List[str] = []
+
     if modelos_disponiveis:
-        nomes_preferenciais = [
+        # 1. Tenta o modelo configurado no ambiente (desde que exista na conta)
+        nomes_pref = [
             modelo_preferencial,
             f"models/{modelo_preferencial}",
-            modelo_preferencial.replace("models/", "")
+            modelo_preferencial.replace("models/", ""),
         ]
-        for nome in nomes_preferenciais:
+        for nome in nomes_pref:
             for disponivel in modelos_disponiveis:
                 if disponivel.lower() == nome.lower() or disponivel.replace("models/", "").lower() == nome.replace("models/", "").lower():
-                    print(f"[OK] Usando modelo listado pela API: {disponivel}")
-                    try:
-                        model = genai.GenerativeModel(model_name=disponivel)
-                        _modelo_gemini_cache = model
-                        return model
-                    except Exception as e:
-                        print(f"Erro ao instanciar modelo {disponivel}: {e}")
-        
-        # Fallback para o primeiro modelo padrão compatível encontrado na lista, priorizando estáveis com cotas altas
-        for padrao in ["gemini-2.0-flash", "gemini-flash-latest", "gemini-1.5-flash-latest", "gemini-2.0-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-1.5-pro"]:
-            for disponivel in modelos_disponiveis:
-                if padrao in disponivel.lower():
-                    print(f"[OK] Modelo preferencial indisponível. Usando melhor disponível da lista: {disponivel}")
-                    try:
-                        model = genai.GenerativeModel(model_name=disponivel)
-                        _modelo_gemini_cache = model
-                        return model
-                    except Exception as e:
-                        print(f"Erro ao instanciar {disponivel}: {e}")
-        
-        # Pega o primeiro da lista como último recurso
-        if modelos_disponiveis:
-            disponivel = modelos_disponiveis[0]
-            print(f"[OK] Usando primeiro modelo disponível: {disponivel}")
-            try:
-                model = genai.GenerativeModel(model_name=disponivel)
-                _modelo_gemini_cache = model
-                return model
-            except Exception as e:
-                print(f"Erro ao instanciar primeiro modelo: {e}")
+                    if disponivel not in candidatos:
+                        candidatos.append(disponivel)
 
-    # 2. Fallback caso listar_modelos_disponiveis falhe ou retorne vazio
-    modelos_tentativas = [
-        modelo_preferencial,
-        "gemini-2.0-flash",
-        "gemini-1.5-flash",
-        "gemini-2.5-flash"
-    ]
-    modelos_tentativas = list(dict.fromkeys(modelos_tentativas))
-    
-    for modelo_nome in modelos_tentativas:
+        # 2. Adiciona os modelos recomendados disponíveis em ordem de prioridade
+        for padrao in MODELOS_PADRAO_PRIORIDADE:
+            for disponivel in modelos_disponiveis:
+                curto = disponivel.replace("models/", "").lower()
+                if curto == padrao or (padrao in curto and "preview" not in curto and "exp" not in curto):
+                    if disponivel not in candidatos:
+                        candidatos.append(disponivel)
+
+        # 3. Qualquer outro modelo gemini com generateContent como último recurso
+        for disponivel in modelos_disponiveis:
+            if "gemini" in disponivel.lower() and disponivel not in candidatos:
+                candidatos.append(disponivel)
+    else:
+        for nome in [modelo_preferencial, *MODELOS_PADRAO_PRIORIDADE]:
+            if nome and nome not in candidatos:
+                candidatos.append(nome)
+
+    _modelos_candidatos_cache = candidatos
+    return candidatos
+
+
+def obter_modelo_gemini(excluir: Optional[set] = None):
+    """Obtém um modelo Gemini válido, com suporte a rotacionar caso algum falhe."""
+    global _modelo_gemini_cache
+    excluir = excluir or set()
+
+    if _modelo_gemini_cache is not None and _modelo_gemini_cache.model_name not in excluir:
+        return _modelo_gemini_cache
+
+    for nome in obter_candidatos_gemini():
+        if nome in excluir:
+            continue
         try:
-            print(f"Tentando instanciar fallback: {modelo_nome}")
-            model = genai.GenerativeModel(model_name=modelo_nome)
+            print(f"[OK] Usando modelo Gemini: {nome}")
+            model = genai.GenerativeModel(model_name=nome)
             _modelo_gemini_cache = model
             return model
         except Exception as e:
-            print(f"Erro ao instanciar fallback {modelo_nome}: {e}")
-            
+            print(f"Erro ao instanciar modelo {nome}: {e}")
+
     print("[AVISO] Erro: Nenhum modelo Gemini disponível.")
     return None
 
@@ -111,85 +141,79 @@ async def executar_chamada_gemini_com_retry(
     """
     Executa a chamada ao Gemini de forma centralizada e resiliente.
     - Garante concorrência máxima de 1 usando semáforo.
-    - Introduz delay entre chamadas consecutivas para respeitar o limite de 5 RPM da camada gratuita.
-    - Implementa retentativas em caso de erro 429 (Rate Limit) ou respostas vazias/inválidas.
+    - Rotaciona automaticamente para outro modelo disponível em caso de 404 ou cota 0 (429).
+    - Usa asyncio.to_thread para não bloquear o event loop do FastAPI.
     """
-    global _gemini_semaphore
-    
+    global _gemini_semaphore, _modelo_gemini_cache
+
     async with _gemini_semaphore:
-        # Garante espaçamento entre requisições consecutivas para respeitar a cota gratuita de 5 RPM
-        await asyncio.sleep(1.5)
-        
-        tentativas = 3
-        delay = 2.0
-        
+        await asyncio.sleep(0.5)
+
+        modelos_com_falha: set = set()
+        tentativas = 4
+        delay = 1.5
+
         for tentativa in range(1, tentativas + 1):
+            model = obter_modelo_gemini(excluir=modelos_com_falha)
+            if model is None:
+                print("[ERRO] Nenhum modelo Gemini disponível após fallbacks.")
+                return None
+
             try:
-                model = obter_modelo_gemini()
-                if model is None:
-                    print("[ERRO] Modelo Gemini não disponível.")
-                    return None
-                
-                # Monta a configuração dinamicamente (nunca passamos max_output_tokens para evitar truncamento no backend)
-                config_args = {
-                    "temperature": temperature
-                }
+                config_args = {"temperature": temperature}
                 if response_mime_type:
                     config_args["response_mime_type"] = response_mime_type
-                    
+
                 generation_config = genai.types.GenerationConfig(**config_args)
-                
-                # Configura chamada com imagem se fornecido
+
                 if image_bytes and mime_type:
-                    modelo_nome = "gemini-1.5-flash"
-                    if hasattr(model, "model_name") and "pro" in model.model_name and "1.5" not in model.model_name:
-                        model_vision = genai.GenerativeModel(model_name=modelo_nome)
-                    else:
-                        model_vision = model
-                    
                     contents = [
                         prompt,
                         {
                             "mime_type": mime_type,
-                            "data": image_bytes
-                        }
+                            "data": image_bytes,
+                        },
                     ]
-                    
-                    response = model_vision.generate_content(
+                    response = await asyncio.to_thread(
+                        model.generate_content,
                         contents,
-                        generation_config=generation_config
+                        generation_config=generation_config,
                     )
                 else:
-                    response = model.generate_content(
+                    response = await asyncio.to_thread(
+                        model.generate_content,
                         prompt,
-                        generation_config=generation_config
+                        generation_config=generation_config,
                     )
-                
+
                 if response and response.text:
                     texto_resposta = response.text.strip()
                     if texto_resposta:
                         return texto_resposta
-                
-                print(f"[AVISO] Resposta do Gemini veio vazia (Tentativa {tentativa}/{tentativas}).")
-                
+
+                print(f"[AVISO] Resposta do Gemini veio vazia ({model.model_name}, tentativa {tentativa}/{tentativas}).")
+
             except google.api_core.exceptions.ResourceExhausted as re_err:
-                print(f"[AVISO] Rate limit (429) detectado. Aguardando {delay}s antes de tentar novamente (Tentativa {tentativa}/{tentativas})...")
+                err_str = str(re_err)
+                print(f"[AVISO] Rate limit/cota (429) em {model.model_name}: {err_str[:180]}")
+                modelos_com_falha.add(model.model_name)
+                if _modelo_gemini_cache and _modelo_gemini_cache.model_name == model.model_name:
+                    _modelo_gemini_cache = None
                 await asyncio.sleep(delay)
-                delay *= 2
-                
+                delay = min(delay * 2, 6.0)
+
             except Exception as e:
                 error_msg = str(e)
-                if "429" in error_msg or "quota" in error_msg.lower() or "ResourceExhausted" in error_msg:
-                    print(f"[AVISO] Rate limit detectado no erro. Aguardando {delay}s antes de tentar novamente (Tentativa {tentativa}/{tentativas})...")
-                    await asyncio.sleep(delay)
-                    delay *= 2
-                    continue
-                
-                print(f"[ERRO] Falha ao chamar Gemini (Tentativa {tentativa}/{tentativas}): {e}")
+                print(f"[ERRO] Falha ao chamar Gemini ({model.model_name}, tentativa {tentativa}/{tentativas}): {error_msg[:220]}")
+                if any(k in error_msg.lower() for k in ("404", "not found", "deprecated", "429", "quota", "resourceexhausted")):
+                    modelos_com_falha.add(model.model_name)
+                    if _modelo_gemini_cache and _modelo_gemini_cache.model_name == model.model_name:
+                        _modelo_gemini_cache = None
                 if tentativa == tentativas:
                     break
-                await asyncio.sleep(1.0)
-                
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 6.0)
+
         return None
 
 
@@ -590,19 +614,11 @@ async def analisar_imagem_redacao(image_bytes: bytes, mime_type: str, tema: Opti
         )
         
         if response_text:
-            resposta_texto = response_text.strip()
-            
-            if "```json" in resposta_texto:
-                resposta_texto = resposta_texto.split("```json")[1].split("```")[0].strip()
-            elif "```" in resposta_texto:
-                resposta_texto = resposta_texto.split("```")[1].split("```")[0].strip()
-            
-            import re
-            json_match = re.search(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', resposta_texto, re.DOTALL)
-            if json_match:
-                resposta_texto = json_match.group(0)
-            
-            return json.loads(resposta_texto)
+            parsed = _extrair_json_seguro(response_text)
+            if parsed is not None:
+                return parsed
+            print(f"Falha ao fazer parse do JSON da análise de imagem: {response_text[:300]}")
+            return None
             
     except Exception as e:
         print(f"Erro na análise de imagem com IA: {e}")

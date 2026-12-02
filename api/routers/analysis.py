@@ -222,10 +222,16 @@ async def analyze_image_with_ai(
         from services.ai_service import analisar_imagem_redacao
         ai_analysis = await analisar_imagem_redacao(image_bytes, image.content_type, theme)
         
-        if ai_analysis is None or "erro" in ai_analysis:
+        if ai_analysis is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Serviço de IA indisponível ou limite de cota excedido no momento. Tente novamente em instantes."
+            )
+
+        if ai_analysis.get("erro"):
             raise HTTPException(
                 status_code=422,
-                detail=ai_analysis.get("erro") if ai_analysis else "Não foi possível analisar a imagem."
+                detail=str(ai_analysis.get("erro"))
             )
             
         transcricao = ai_analysis.get("texto_transcrito", "")
@@ -402,7 +408,7 @@ async def receive_whatsapp_message(request_data: dict, db: Session = Depends(dat
                         from services.ai_service import analisar_imagem_redacao
                         ai_analysis = await analisar_imagem_redacao(image_bytes, mime_type)
                         
-                        if not ai_analysis or "erro" in ai_analysis:
+                        if not ai_analysis or ai_analysis.get("erro"):
                             msg_erro = "❌ Desculpe, não consegui compreender a escrita ou o tema na imagem enviada. Certifique-se de tirar uma foto nítida e bem iluminada."
                             await send_whatsapp_message(sender_phone, msg_erro, phone_number_id, access_token)
                             continue

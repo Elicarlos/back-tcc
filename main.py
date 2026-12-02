@@ -17,7 +17,7 @@ app = FastAPI(
     version="1.0.0",
     contact={
         "name": "Elicarlos Ferreira",
-        "url": "https://seu-portfolio.com",
+        "url": "https://cajuinacode.com.br",
         "email": "elicarlosantos_@hotmail.com"
     }
 )
@@ -154,12 +154,16 @@ async def health_check():
 
 # Registrando os routers
 app.include_router(auth.router)
-app.include_router(schools.router)
-app.include_router(classrooms.router)
-app.include_router(activities.router)
-app.include_router(essays.router)
 app.include_router(themes.router)
 app.include_router(analysis.router)
+
+# Rotas de conta (sem autenticação própria): só com ENABLE_ACCOUNT_API=true.
+# O app atual é só do aluno e não as usa; abertas, qualquer pessoa leria redações por id.
+if settings.ENABLE_ACCOUNT_API:
+    app.include_router(schools.router)
+    app.include_router(classrooms.router)
+    app.include_router(activities.router)
+    app.include_router(essays.router)
 
 if __name__ == "__main__":
     print("Iniciando o servidor FastAPI... em http://0.0.0.0:8000")

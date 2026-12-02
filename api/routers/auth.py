@@ -20,7 +20,7 @@ def register_user(user_in: schemas.UserCreate, db: Session = Depends(database.ge
         name=user_in.name,
         email=user_in.email,
         password_hash=obter_hash_senha(user_in.password),
-        role=user_in.role,
+        role="student",  # papel nunca vem do cliente
         school_id=user_in.school_id,
         classroom_id=user_in.classroom_id
     )
@@ -36,54 +36,53 @@ def login_user(login_in: schemas.UserLogin, db: Session = Depends(database.get_d
         raise HTTPException(status_code=400, detail="E-mail ou senha incorretos.")
     return user
 
+GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
+
+
 @router.post("/google", response_model=schemas.UserResponse)
 async def google_login(google_in: schemas.UserGoogleLogin, db: Session = Depends(database.get_db)):
+    """Valida o ID token do Google Identity Services e cria/recupera o aluno.
+
+    Falha fechada: sem GOOGLE_CLIENT_ID configurado o login fica indisponível
+    (senão qualquer token do Google, de qualquer app, seria aceito).
+    """
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=503, detail="Login com Google indisponível no momento.")
+
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=10) as client:
             response = await client.get(
                 "https://oauth2.googleapis.com/tokeninfo",
-                params={"id_token": google_in.credential}
+                params={"id_token": google_in.credential},
             )
-    except Exception as e:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Erro ao conectar com servidor de autenticação do Google: {str(e)}"
-        )
-    
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Não foi possível falar com o Google. Tente novamente.")
+
     if response.status_code != 200:
-        raise HTTPException(
-            status_code=400,
-            detail="Token do Google inválido ou expirado."
-        )
-    
+        raise HTTPException(status_code=401, detail="Sessão do Google inválida ou expirada. Tente entrar de novo.")
+
     payload = response.json()
-    google_aud = payload.get("aud")
-    if settings.GOOGLE_CLIENT_ID and google_aud != settings.GOOGLE_CLIENT_ID:
-        raise HTTPException(
-            status_code=400,
-            detail="Audiência do token do Google não corresponde ao Client ID configurado."
-        )
-        
-    email = payload.get("email")
-    name = payload.get("name") or email.split("@")[0]
-    
-    if not email:
-        raise HTTPException(
-            status_code=400,
-            detail="Não foi possível obter o e-mail do token do Google."
-        )
-        
+    if payload.get("aud") != settings.GOOGLE_CLIENT_ID or payload.get("iss") not in GOOGLE_ISSUERS:
+        raise HTTPException(status_code=401, detail="Token do Google não é válido para este aplicativo.")
+
+    email = (payload.get("email") or "").strip().lower()
+    if not email or str(payload.get("email_verified")).lower() != "true":
+        raise HTTPException(status_code=401, detail="Sua conta Google precisa ter o e-mail verificado.")
+
+    name = (payload.get("name") or email.split("@")[0]).strip()
+
     user = db.query(models.User).filter(models.User.email == email).first()
     if not user:
-        senha_aleatoria = str(uuid.uuid4())
         user = models.User(
             name=name,
             email=email,
-            password_hash=obter_hash_senha(senha_aleatoria),
-            role="student"
+            password_hash=obter_hash_senha(str(uuid.uuid4())),  # conta só-Google: senha aleatória inutilizável
+            role="student",
         )
         db.add(user)
         db.commit()
         db.refresh(user)
-        
-    return user
+
+    result = schemas.UserResponse.model_validate(user)
+    result.picture = payload.get("picture")
+    return result

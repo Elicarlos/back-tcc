@@ -20,5 +20,8 @@ class Settings:
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-pro")
     ENABLE_LLM: bool = os.getenv("ENABLE_LLM", "true").lower() == "true"
     GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "")
+    # Rotas de escolas/turmas/atividades/redações-por-conta não têm autenticação.
+    # Ficam desligadas até existir sessão de usuário (o app hoje é só do aluno).
+    ENABLE_ACCOUNT_API: bool = os.getenv("ENABLE_ACCOUNT_API", "false").lower() == "true"
 
 settings = Settings()

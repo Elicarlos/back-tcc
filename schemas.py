@@ -32,6 +32,7 @@ class UserResponse(BaseModel):
     school_id: Optional[int] = None
     classroom_id: Optional[int] = None
     created_at: datetime
+    picture: Optional[str] = None  # foto do Google (não é gravada no banco)
 
     class Config:
         from_attributes = True

@@ -8,7 +8,7 @@ from services.text_service import text_service
 
 from api.routers import (
     auth, schools, classrooms, activities,
-    essays, themes, analysis
+    essays, themes, analysis, transcribe
 )
 
 app = FastAPI(
@@ -156,6 +156,7 @@ async def health_check():
 app.include_router(auth.router)
 app.include_router(themes.router)
 app.include_router(analysis.router)
+app.include_router(transcribe.router)
 
 # Rotas de conta (sem autenticação própria): só com ENABLE_ACCOUNT_API=true.
 # O app atual é só do aluno e não as usa; abertas, qualquer pessoa leria redações por id.

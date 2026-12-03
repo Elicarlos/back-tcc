@@ -5,7 +5,8 @@ from typing import List, Dict
 import database
 import models
 import schemas
-from services.ai_service import detectar_erros_acentuacao_com_ia, analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
+from services.ai_errors import detectar_erros_com_ia
+from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
 from services.text_service import text_service
 from core.config import settings
 
@@ -63,8 +64,8 @@ async def create_essay(essay_in: schemas.EssayCreate, db: Session = Depends(data
                 
         if settings.ENABLE_LLM and settings.GEMINI_API_KEY:
             try:
-                erros_acentuacao = await detectar_erros_acentuacao_com_ia(essay_in.text, formatted_matches)
-                formatted_matches.extend(erros_acentuacao)
+                erros_ia = await detectar_erros_com_ia(essay_in.text, formatted_matches)
+                formatted_matches.extend(erros_ia)
             except Exception as e:
                 print(f"Erro em acentuação: {e}")
 

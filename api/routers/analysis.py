@@ -8,7 +8,14 @@ import models
 from schemas import TextRequest
 from core.config import settings
 from services.text_service import text_service
-from services.ai_service import detectar_erros_acentuacao_com_ia, analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
+from services.ai_errors import detectar_erros_com_ia
+from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
+
+
+def recuo_de_paragrafo(match: dict, texto: str) -> bool:
+    """Espaços no começo da linha são o recuo do parágrafo, não um erro."""
+    inicio = match.get("offset", 0)
+    return match.get("rule", {}).get("id") == "WHITESPACE_RULE" and (inicio == 0 or texto[inicio - 1 : inicio] == "\n")
 
 
 router = APIRouter(prefix="/v2", tags=["analysis"])
@@ -44,6 +51,8 @@ async def check_text(request_data: TextRequest, db: Session = Depends(database.g
         
         formatted_matches = []
         for match in data.get("matches", []):
+            if recuo_de_paragrafo(match, request_data.text):
+                continue
             formatted_match = {
                 "message": match.get("message", ""),
                 "replacements": match.get("replacements", []),
@@ -55,8 +64,8 @@ async def check_text(request_data: TextRequest, db: Session = Depends(database.g
             formatted_matches.append(formatted_match)
         
         if settings.ENABLE_LLM and settings.GEMINI_API_KEY:
-            erros_acentuacao = await detectar_erros_acentuacao_com_ia(request_data.text, formatted_matches)
-            formatted_matches.extend(erros_acentuacao)
+            erros_ia = await detectar_erros_com_ia(request_data.text, formatted_matches)
+            formatted_matches.extend(erros_ia)
         
         num_erros = len(formatted_matches)
         
@@ -135,6 +144,8 @@ async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(datab
         
         formatted_matches = []
         for match in data.get("matches", []):
+            if recuo_de_paragrafo(match, request_data.text):
+                continue
             formatted_match = {
                 "message": match.get("message", ""),
                 "replacements": match.get("replacements", []),
@@ -146,8 +157,8 @@ async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(datab
             formatted_matches.append(formatted_match)
         
         if settings.ENABLE_LLM and settings.GEMINI_API_KEY:
-            erros_acentuacao = await detectar_erros_acentuacao_com_ia(request_data.text, formatted_matches)
-            formatted_matches.extend(erros_acentuacao)
+            erros_ia = await detectar_erros_com_ia(request_data.text, formatted_matches)
+            formatted_matches.extend(erros_ia)
         
         num_erros = len(formatted_matches)
         

@@ -10,6 +10,7 @@ from core.config import settings
 from services.text_service import text_service
 from services.ai_errors import detectar_erros_com_ia
 from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
+from services.avaliacao import AnaliseIndisponivel
 
 
 def recuo_de_paragrafo(match: dict, texto: str) -> bool:
@@ -63,7 +64,7 @@ async def check_text(request_data: TextRequest, db: Session = Depends(database.g
             }
             formatted_matches.append(formatted_match)
         
-        if settings.ENABLE_LLM and settings.GEMINI_API_KEY:
+        if settings.IA_DISPONIVEL:
             erros_ia = await detectar_erros_com_ia(request_data.text, formatted_matches)
             formatted_matches.extend(erros_ia)
         
@@ -73,7 +74,7 @@ async def check_text(request_data: TextRequest, db: Session = Depends(database.g
             "original_text": request_data.text,
             "corrections_found": num_erros,
             "matches": formatted_matches,
-            "ai_enabled": settings.ENABLE_LLM and bool(settings.GEMINI_API_KEY),
+            "ai_enabled": settings.IA_DISPONIVEL,
             "ai_ready": num_erros == 0,
             "suggestion": "Corrija os erros básicos e clique em 'Análise Completa com IA' para obter análise detalhada" if num_erros > 0 else None
         }
@@ -109,10 +110,10 @@ async def check_text(request_data: TextRequest, db: Session = Depends(database.g
 
 @router.post("/analyze")
 async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(database.get_db)):
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
+    if not settings.IA_DISPONIVEL:
         raise HTTPException(
             status_code=503,
-            detail="IA não está habilitada. Configure GEMINI_API_KEY."
+            detail="IA não está habilitada no servidor."
         )
     
     if not request_data.text or not request_data.text.strip():
@@ -156,7 +157,7 @@ async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(datab
             }
             formatted_matches.append(formatted_match)
         
-        if settings.ENABLE_LLM and settings.GEMINI_API_KEY:
+        if settings.IA_DISPONIVEL:
             erros_ia = await detectar_erros_com_ia(request_data.text, formatted_matches)
             formatted_matches.extend(erros_ia)
         
@@ -164,7 +165,10 @@ async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(datab
         
         print("Iniciando análise completa com IA...")
         ai_analysis = await analisar_redacao_completa(request_data.text, formatted_matches, request_data.theme)
-        ai_competencies_analysis = await analisar_redacao_completa_por_competencias(request_data.text, request_data.theme, formatted_matches)
+        try:
+            ai_competencies_analysis = await analisar_redacao_completa_por_competencias(request_data.text, request_data.theme, formatted_matches)
+        except AnaliseIndisponivel:
+            ai_competencies_analysis = None  # sem avaliação completa não há nota da IA
         llm_punctuation_suggestion = None
         
         if num_erros == 0:
@@ -177,6 +181,7 @@ async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(datab
             "llm_punctuation_suggestion": llm_punctuation_suggestion,
             "ai_analysis": ai_analysis,
             "ai_competencies_analysis": ai_competencies_analysis,
+            "ai_score_failed": ai_competencies_analysis is None,
             "ai_used": bool(ai_analysis or ai_competencies_analysis or llm_punctuation_suggestion),
             "ai_ready": num_erros == 0
         }
@@ -215,10 +220,10 @@ async def analyze_image_with_ai(
     theme: Optional[str] = Form(None),
     db: Session = Depends(database.get_db)
 ):
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
+    if not settings.IA_DISPONIVEL:
         raise HTTPException(
             status_code=503,
-            detail="IA não está habilitada. Configure GEMINI_API_KEY."
+            detail="IA não está habilitada no servidor."
         )
     
     if not image.content_type.startswith("image/"):

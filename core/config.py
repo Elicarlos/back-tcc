@@ -1,7 +1,11 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
-# Carrega as variáveis de ambiente do arquivo .env
+# Chaves ficam preferencialmente fora do projeto (que pode ser versionado ou sincronizado em nuvem).
+# Quem é carregado primeiro vence: ambiente do sistema, depois o arquivo de segredos, depois o .env.
+ARQUIVO_DE_SEGREDOS = Path(os.getenv("ESCREVA_SEGREDOS") or Path.home() / ".secrets" / "escreva" / "backend.env")
+load_dotenv(ARQUIVO_DE_SEGREDOS, encoding="utf-8-sig")
 load_dotenv()
 
 def obter_languagetool_url():
@@ -19,9 +23,34 @@ class Settings:
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     ENABLE_LLM: bool = os.getenv("ENABLE_LLM", "true").lower() == "true"
+    # Qual IA corrige: "gemini", "anthropic" ou "openai". Só a chave do provedor escolhido é usada.
+    AI_PROVIDER: str = os.getenv("AI_PROVIDER", "gemini").strip().lower()
+    ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
+    ANTHROPIC_MODEL: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
+    OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+    OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-6-luna")
+    # Quanto o modelo raciocina (Claude e OpenAI): low, medium ou high. Mais esforço custa mais.
+    AI_EFFORT: str = os.getenv("AI_EFFORT", "medium").strip().lower()
     GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "")
     # Rotas de escolas/turmas/atividades/redações-por-conta não têm autenticação.
     # Ficam desligadas até existir sessão de usuário (o app hoje é só do aluno).
     ENABLE_ACCOUNT_API: bool = os.getenv("ENABLE_ACCOUNT_API", "false").lower() == "true"
+
+    def _do_provedor(self, sufixo: str) -> str:
+        if self.AI_PROVIDER not in ("gemini", "anthropic", "openai"):
+            return ""
+        return getattr(self, f"{self.AI_PROVIDER.upper()}_{sufixo}")
+
+    @property
+    def AI_MODEL(self) -> str:
+        return self._do_provedor("MODEL")
+
+    @property
+    def AI_API_KEY(self) -> str:
+        return self._do_provedor("API_KEY")
+
+    @property
+    def IA_DISPONIVEL(self) -> bool:
+        return bool(self.ENABLE_LLM and self.AI_API_KEY)
 
 settings = Settings()

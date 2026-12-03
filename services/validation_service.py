@@ -1,7 +1,6 @@
-import json
 from typing import Dict, Optional
 from core.config import settings
-from services.ai_service import executar_chamada_gemini_com_retry
+from services.avaliacao import AnaliseIndisponivel, pedir_avaliacao
 
 async def verificar_anulacao_total(texto: str, tema: Optional[str] = None) -> Dict:
     """
@@ -20,8 +19,8 @@ async def verificar_anulacao_total(texto: str, tema: Optional[str] = None) -> Di
             "justificativa": f"O texto é insuficiente por apresentar extensão extremamente reduzida ({len(palavras)} palavras), o que equivale a menos de 7 linhas escritas."
         }
 
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
-        return {"anulado": False, "motivo": "nenhum", "justificativa": ""}
+    if not settings.IA_DISPONIVEL:
+        raise AnaliseIndisponivel("Verificação de anulação")
 
     contexto_tema = f"Tema da Proposta: \"{tema}\"" if tema else "Tema não especificado."
 
@@ -47,22 +46,14 @@ async def verificar_anulacao_total(texto: str, tema: Optional[str] = None) -> Di
     }}
     """
 
-    try:
-        response_text = await executar_chamada_gemini_com_retry(
-            prompt,
-            temperature=0.1,
-            max_tokens=300,
-            response_mime_type="application/json"
-        )
-        
-        if response_text:
-            resultado = json.loads(response_text.strip())
-            return {
-                "anulado": bool(resultado.get("anulado", False)),
-                "motivo": resultado.get("motivo", "nenhum"),
-                "justificativa": resultado.get("justificativa", "")
-            }
-    except Exception as e:
-        print(f"Erro ao verificar anulação da redação: {e}")
-        
-    return {"anulado": False, "motivo": "nenhum", "justificativa": ""}
+    return await pedir_avaliacao("Verificação de anulação", prompt, _anulacao_valida, temperature=0.1)
+
+
+def _anulacao_valida(resposta: Dict) -> Optional[Dict]:
+    if not isinstance(resposta.get("anulado"), bool):
+        return None
+    return {
+        "anulado": resposta["anulado"],
+        "motivo": resposta.get("motivo", "nenhum"),
+        "justificativa": resposta.get("justificativa", ""),
+    }

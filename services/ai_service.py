@@ -4,6 +4,7 @@ from typing import Dict, List, Optional
 import google.generativeai as genai
 import google.api_core.exceptions
 from core.config import settings
+from services import provider_anthropic, provider_openai
 
 if settings.GEMINI_API_KEY:
     genai.configure(api_key=settings.GEMINI_API_KEY)
@@ -11,6 +12,9 @@ if settings.GEMINI_API_KEY:
 _modelo_gemini_cache = None
 _modelos_candidatos_cache: List[str] = []
 _gemini_semaphore = asyncio.Semaphore(1)
+# As cinco competências são pedidas juntas; este teto evita estourar o limite de requisições.
+_ia_semaphore = asyncio.Semaphore(5)
+PROVEDORES = {"anthropic": provider_anthropic, "openai": provider_openai}
 
 MODELOS_PADRAO_PRIORIDADE = [
     "gemini-2.5-flash",
@@ -218,9 +222,52 @@ async def executar_chamada_gemini_com_retry(
 
 
 
+def _so_o_json(texto: str) -> str:
+    """Tira cercas de markdown ou frases em volta: quem consome a resposta espera JSON puro."""
+    inicios = [i for i in (texto.find("{"), texto.find("[")) if i != -1]
+    if not inicios:
+        return texto
+    inicio = min(inicios)
+    fim = texto.rfind("}" if texto[inicio] == "{" else "]")
+    return texto[inicio : fim + 1] if fim > inicio else texto
+
+
+async def executar_chamada_ia(
+    prompt: str,
+    temperature: float = 0.3,
+    max_tokens: Optional[int] = None,
+    response_mime_type: Optional[str] = None,
+    image_bytes: Optional[bytes] = None,
+    mime_type: Optional[str] = None,
+) -> Optional[str]:
+    """Ponto único de chamada à IA configurada em AI_PROVIDER. Devolve None quando não houver resposta.
+
+    `temperature` só vale para o Gemini; `max_tokens` é ignorado (cada provedor define o seu teto).
+    """
+    if settings.AI_PROVIDER == "gemini":
+        return await executar_chamada_gemini_com_retry(
+            prompt, temperature=temperature, response_mime_type=response_mime_type,
+            image_bytes=image_bytes, mime_type=mime_type,
+        )
+
+    provedor = PROVEDORES.get(settings.AI_PROVIDER)
+    if provedor is None:
+        print(f"[ERRO] AI_PROVIDER desconhecido: {settings.AI_PROVIDER}")
+        return None
+
+    async with _ia_semaphore:
+        resposta = await provedor.chamar(
+            prompt, chave=settings.AI_API_KEY, modelo=settings.AI_MODEL, esforco=settings.AI_EFFORT,
+            image_bytes=image_bytes, mime_type=mime_type,
+        )
+    if resposta and response_mime_type == "application/json":
+        return _so_o_json(resposta)
+    return resposta
+
+
 async def get_pontuacao_sugestao(text: str):
-    """ Usa Google Gemini para sugerir pontuação """
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
+    """ Usa a IA para sugerir pontuação """
+    if not settings.IA_DISPONIVEL:
         return None
     
     prompt = f"""Você é um especialista em pontuação em português.
@@ -231,19 +278,19 @@ async def get_pontuacao_sugestao(text: str):
     Correção:"""
 
     try: 
-        return await executar_chamada_gemini_com_retry(
+        return await executar_chamada_ia(
             prompt,
             temperature=0.3,
             max_tokens=500
         )
     except Exception as e:
-        print(f"Erro ao chamar Gemini: {str(e)}")
+        print(f"Erro ao chamar a IA: {str(e)}")
         return None
 
 
 async def enriquecer_match_com_ia(texto: str, match: Dict) -> Dict:
     """Enriquece cada erro encontrado pelo LanguageTool com explicações didáticas da IA"""
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
+    if not settings.IA_DISPONIVEL:
         return match
     
     try:
@@ -264,7 +311,7 @@ async def enriquecer_match_com_ia(texto: str, match: Dict) -> Dict:
         Forneça uma explicação didática e curta (máximo 2 linhas) sobre este erro, explicando por que está errado e como corrigir.
         Responda APENAS com a explicação, sem formatação ou prefixos."""
         
-        response_text = await executar_chamada_gemini_com_retry(
+        response_text = await executar_chamada_ia(
             prompt,
             temperature=0.3,
             max_tokens=150
@@ -281,7 +328,7 @@ async def enriquecer_match_com_ia(texto: str, match: Dict) -> Dict:
 
 async def melhorar_sugestoes_com_ia(texto: str, match: Dict) -> Dict:
     """Usa IA para melhorar ou gerar sugestões quando LanguageTool tem poucas opções"""
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
+    if not settings.IA_DISPONIVEL:
         return match
     
     sugestoes_existentes = match.get("replacements", [])
@@ -301,7 +348,7 @@ async def melhorar_sugestoes_com_ia(texto: str, match: Dict) -> Dict:
         Sugira 3 alternativas de correção adequadas ao contexto de uma redação formal.
         Responda APENAS com uma lista JSON no formato: ["sugestão1", "sugestão2", "sugestão3"]"""
 
-        response_text = await executar_chamada_gemini_com_retry(
+        response_text = await executar_chamada_ia(
             prompt,
             temperature=0.4,
             max_tokens=200,
@@ -336,7 +383,7 @@ async def melhorar_sugestoes_com_ia(texto: str, match: Dict) -> Dict:
 
 async def analisar_redacao_completa(texto: str, matches: List[Dict], tema: Optional[str] = None) -> Optional[Dict]:
     """Análise geral da redação usando IA - usado quando não há erros básicos"""
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
+    if not settings.IA_DISPONIVEL:
         return None
     
     try:
@@ -391,7 +438,7 @@ IMPORTANTE:
 - "sugestoes_gerais" deve ser um ARRAY de strings, não texto livre
 - Responda APENAS o JSON, sem texto adicional"""
 
-        response_text = await executar_chamada_gemini_com_retry(
+        response_text = await executar_chamada_ia(
             prompt,
             temperature=0.3,
             max_tokens=800,
@@ -463,7 +510,7 @@ IMPORTANTE:
 
 async def analisar_imagem_redacao(image_bytes: bytes, mime_type: str, tema: Optional[str] = None) -> Optional[Dict]:
     """Analisa a imagem manuscrita diretamente por visão computacional usando IA"""
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
+    if not settings.IA_DISPONIVEL:
         return None
     
     contexto_tema = f"\nTema da Proposta de Redação: \"{tema}\"" if tema else ""
@@ -510,7 +557,7 @@ async def analisar_imagem_redacao(image_bytes: bytes, mime_type: str, tema: Opti
     """
     
     try:
-        response_text = await executar_chamada_gemini_com_retry(
+        response_text = await executar_chamada_ia(
             prompt,
             temperature=0.3,
             max_tokens=1500,
@@ -569,7 +616,7 @@ async def analisar_redacao_completa_por_competencias(texto: str, tema: Optional[
         c2_task = analisar_competencia_2(texto, tema)
         c3_task = analisar_competencia_3(texto, tema)
         c4_task = analisar_competencia_4(texto)
-        c5_task = analisar_competencia_5(texto)
+        c5_task = analisar_competencia_5(texto, tema)
 
         c1, c2, c3, c4, c5 = await asyncio.gather(c1_task, c2_task, c3_task, c4_task, c5_task)
 

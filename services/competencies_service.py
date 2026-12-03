@@ -1,7 +1,6 @@
-import json
 from typing import Dict, List, Optional
 from core.config import settings
-from services.ai_service import executar_chamada_gemini_com_retry
+from services.avaliacao import AnaliseIndisponivel, competencia_valida, pedir_avaliacao
 
 async def analisar_competencia_1(texto: str, erros_languagetool: List[Dict]) -> Dict:
     """
@@ -9,8 +8,8 @@ async def analisar_competencia_1(texto: str, erros_languagetool: List[Dict]) -> 
     Analisa estrutura sintática e desvios gramaticais/ortográficos.
     Nota máxima (200): Estrutura sintática excelente (máx 1 falha) e no máximo 2 desvios.
     """
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
-        return {"nota": 120, "justificativa": "Análise da Competência I indisponível.", "detalhes": {}}
+    if not settings.IA_DISPONIVEL:
+        raise AnaliseIndisponivel("Competência I")
 
     resumo_erros = "\n".join([f"- Erro: {err.get('message')} (Contexto: '{texto[err.get('offset'):err.get('offset')+err.get('length')]}')" for err in erros_languagetool[:15]])
 
@@ -40,19 +39,7 @@ async def analisar_competencia_1(texto: str, erros_languagetool: List[Dict]) -> 
     }}
     """
 
-    try:
-        response_text = await executar_chamada_gemini_com_retry(
-            prompt,
-            temperature=0.2,
-            max_tokens=800,
-            response_mime_type="application/json"
-        )
-        if response_text:
-            return json.loads(response_text.strip())
-    except Exception as e:
-        print(f"Erro ao analisar Competência I: {e}")
-    
-    return {"nota": 120, "justificativa": "Erro na execução da análise da Competência I.", "detalhes": {}}
+    return await pedir_avaliacao("Competência I", prompt, competencia_valida)
 
 
 async def analisar_competencia_2(texto: str, tema: Optional[str] = None) -> Dict:
@@ -62,8 +49,8 @@ async def analisar_competencia_2(texto: str, tema: Optional[str] = None) -> Dict
     - Tipologia Textual: dissertativo-argumentativo em prosa, presença de partes embrionárias, traços constantes de narração.
     - Repertório Sociocultural: legitimado (áreas do conhecimento científico/cultural e que extrapola textos motivadores), pertinente e de uso produtivo.
     """
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
-        return {"nota": 120, "justificativa": "Análise da Competência II indisponível.", "detalhes": {}}
+    if not settings.IA_DISPONIVEL:
+        raise AnaliseIndisponivel("Competência II")
 
     contexto_tema = f"Tema da Proposta: \"{tema}\"" if tema else "Tema não especificado."
 
@@ -100,19 +87,7 @@ async def analisar_competencia_2(texto: str, tema: Optional[str] = None) -> Dict
     }}
     """
 
-    try:
-        response_text = await executar_chamada_gemini_com_retry(
-            prompt,
-            temperature=0.2,
-            max_tokens=800,
-            response_mime_type="application/json"
-        )
-        if response_text:
-            return json.loads(response_text.strip())
-    except Exception as e:
-        print(f"Erro ao analisar Competência II: {e}")
-    
-    return {"nota": 120, "justificativa": "Erro na execução da análise da Competência II.", "detalhes": {}}
+    return await pedir_avaliacao("Competência II", prompt, competencia_valida)
 
 
 async def analisar_competencia_3(texto: str, tema: Optional[str] = None) -> Dict:
@@ -121,8 +96,8 @@ async def analisar_competencia_3(texto: str, tema: Optional[str] = None) -> Dict
     - Projeto de texto: planejamento prévio visível, tese clara na introdução desenvolvida ao longo do texto.
     - Desenvolvimento: fundamentação de fatos/opiniões de forma clara, sem deixar relações implícitas.
     """
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
-        return {"nota": 120, "justificativa": "Análise da Competência III indisponível.", "detalhes": {}}
+    if not settings.IA_DISPONIVEL:
+        raise AnaliseIndisponivel("Competência III")
 
     contexto_tema = f"Tema da Proposta: \"{tema}\"" if tema else "Tema não especificado."
 
@@ -150,19 +125,7 @@ async def analisar_competencia_3(texto: str, tema: Optional[str] = None) -> Dict
     }}
     """
 
-    try:
-        response_text = await executar_chamada_gemini_com_retry(
-            prompt,
-            temperature=0.2,
-            max_tokens=800,
-            response_mime_type="application/json"
-        )
-        if response_text:
-            return json.loads(response_text.strip())
-    except Exception as e:
-        print(f"Erro ao analisar Competência III: {e}")
-    
-    return {"nota": 120, "justificativa": "Erro na execução da análise da Competência III.", "detalhes": {}}
+    return await pedir_avaliacao("Competência III", prompt, competencia_valida)
 
 
 async def analisar_competencia_4(texto: str) -> Dict:
@@ -172,8 +135,8 @@ async def analisar_competencia_4(texto: str) -> Dict:
     - Repetições e Inadequações: penaliza repetições excessivas de conectivos e usos inadequados (que alteram o sentido pretendido).
     - Monobloco: texto sem parágrafos (máximo nota baixa).
     """
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
-        return {"nota": 120, "justificativa": "Análise da Competência IV indisponível.", "detalhes": {}}
+    if not settings.IA_DISPONIVEL:
+        raise AnaliseIndisponivel("Competência IV")
 
     prompt = f"""Você é um corretor oficial do ENEM. Analise a Competência IV do texto abaixo.
     
@@ -200,31 +163,23 @@ async def analisar_competencia_4(texto: str) -> Dict:
     }}
     """
 
-    try:
-        response_text = await executar_chamada_gemini_com_retry(
-            prompt,
-            temperature=0.2,
-            max_tokens=800,
-            response_mime_type="application/json"
-        )
-        if response_text:
-            return json.loads(response_text.strip())
-    except Exception as e:
-        print(f"Erro ao analisar Competência IV: {e}")
-    
-    return {"nota": 120, "justificativa": "Erro na execução da análise da Competência IV.", "detalhes": {}}
+    return await pedir_avaliacao("Competência IV", prompt, competencia_valida)
 
 
-async def analisar_competencia_5(texto: str) -> Dict:
+async def analisar_competencia_5(texto: str, tema: Optional[str] = None) -> Dict:
     """
     Analisa a Competência V: Proposta de intervenção e Direitos Humanos.
     - Direitos Humanos: Zera a Competência V se incitar tortura, morte, censura, ou negar direitos fundamentais.
     - 5 Elementos essenciais: Ação (o quê), Agente (quem), Modo/Meio (como), Efeito (para quê), Detalhamento (informação adicional de algum elemento).
     """
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY:
-        return {"nota": 120, "justificativa": "Análise da Competência V indisponível.", "detalhes": {}}
+    if not settings.IA_DISPONIVEL:
+        raise AnaliseIndisponivel("Competência V")
+
+    contexto_tema = f"Tema da Proposta: \"{tema}\"" if tema else "Tema não especificado."
 
     prompt = f"""Você é um corretor oficial do ENEM. Analise a Competência V do texto abaixo.
+    
+    {contexto_tema}
     
     Texto da Redação:
     "{texto}"
@@ -277,17 +232,4 @@ async def analisar_competencia_5(texto: str) -> Dict:
     }}
     """
 
-    try:
-        response_text = await executar_chamada_gemini_com_retry(
-            prompt,
-            temperature=0.2,
-            max_tokens=800,
-            response_mime_type="application/json"
-        )
-        if response_text:
-            return json.loads(response_text.strip())
-    except Exception as e:
-        print(f"Erro ao analisar Competência V: {e}")
-    
-    
-    return {"nota": 120, "justificativa": "Erro na execução da análise da Competência V.", "detalhes": {}}
+    return await pedir_avaliacao("Competência V", prompt, competencia_valida)

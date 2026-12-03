@@ -10,7 +10,7 @@ import re
 from typing import Dict, List, Optional
 
 from core.config import settings
-from services.ai_service import executar_chamada_gemini_com_retry
+from services.ai_service import executar_chamada_ia
 
 CATEGORIAS = {
     "concordancia": "Concordância",
@@ -129,11 +129,11 @@ def montar_erros(texto: str, resposta: str, ja_encontrados: List[Dict]) -> List[
 
 async def detectar_erros_com_ia(texto: str, ja_encontrados: List[Dict]) -> List[Dict]:
     """Chama a IA e devolve só os erros confirmados. Qualquer falha devolve lista vazia."""
-    if not settings.ENABLE_LLM or not settings.GEMINI_API_KEY or len(texto) > MAX_TEXTO:
+    if not settings.IA_DISPONIVEL or len(texto) > MAX_TEXTO:
         return []
     try:
         resposta = await asyncio.wait_for(
-            executar_chamada_gemini_com_retry(
+            executar_chamada_ia(
                 montar_prompt(texto), temperature=0.0, response_mime_type="application/json"
             ),
             timeout=TEMPO_LIMITE,

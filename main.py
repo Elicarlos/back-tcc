@@ -98,8 +98,6 @@ async def read_root():
 @app.get("/health")
 async def health_check():
     """ Endpoint de health check para monitoramento. """
-    import google.generativeai as genai
-    
     health_status = {
         "status": "healthy",
         "services": {}
@@ -121,34 +119,18 @@ async def health_check():
         health_status["services"]["languagetool"] = {"status": "unavailable", "error": str(e)}
         health_status["status"] = "degraded"
     
-    try:
-        if not settings.ENABLE_LLM:
-            health_status["services"]["gemini"] = {"status": "disabled", "reason": "ENABLE_LLM=false"}
-        elif not settings.GEMINI_API_KEY:
-            health_status["services"]["gemini"] = {
-                "status": "unavailable",
-                "error": "GEMINI_API_KEY não configurada",
-                "suggestion": "Configure a variável de ambiente GEMINI_API_KEY"
-            }
-            health_status["status"] = "degraded"
-        else:
-            try:
-                models_api = genai.list_models()
-                health_status["services"]["gemini"] = {
-                    "status": "connected",
-                    "model_configured": settings.GEMINI_MODEL,
-                    "api_available": True
-                }
-            except Exception as e:
-                health_status["services"]["gemini"] = {
-                    "status": "degraded",
-                    "error": str(e),
-                    "model_configured": settings.GEMINI_MODEL
-                }
-                health_status["status"] = "degraded"
-    except Exception as e:
-        health_status["services"]["gemini"] = {"status": "unavailable", "error": str(e)}
+    # Só informa a configuração: um health check não deve gastar chamadas pagas.
+    if not settings.ENABLE_LLM:
+        health_status["services"]["ia"] = {"status": "disabled", "reason": "ENABLE_LLM=false"}
+    elif not settings.IA_DISPONIVEL:
+        health_status["services"]["ia"] = {"status": "unavailable", "provider": settings.AI_PROVIDER}
         health_status["status"] = "degraded"
+    else:
+        health_status["services"]["ia"] = {
+            "status": "configured",
+            "provider": settings.AI_PROVIDER,
+            "model": settings.AI_MODEL,
+        }
     
     return health_status
 

@@ -20,7 +20,7 @@ async def create_essay(essay_in: schemas.EssayCreate, db: Session = Depends(data
     
     # Impede envios sem nota manual se a IA estiver desativada no backend
     is_manual = (essay_in.score_c1 > 0 or essay_in.score_c2 > 0 or essay_in.score_c3 > 0 or essay_in.score_c4 > 0 or essay_in.score_c5 > 0)
-    if not is_manual and (not settings.ENABLE_LLM or not settings.GEMINI_API_KEY):
+    if not is_manual and (not settings.IA_DISPONIVEL):
         raise HTTPException(
             status_code=503,
             detail="A correção por IA está desativada ou não configurada no backend e nenhuma nota manual foi fornecida."
@@ -62,7 +62,7 @@ async def create_essay(essay_in: schemas.EssayCreate, db: Session = Depends(data
             except Exception as e:
                 print(f"Erro LanguageTool em /essays: {e}")
                 
-        if settings.ENABLE_LLM and settings.GEMINI_API_KEY:
+        if settings.IA_DISPONIVEL:
             try:
                 erros_ia = await detectar_erros_com_ia(essay_in.text, formatted_matches)
                 formatted_matches.extend(erros_ia)
@@ -73,7 +73,7 @@ async def create_essay(essay_in: schemas.EssayCreate, db: Session = Depends(data
         
         ai_analysis = None
         ai_competencies_analysis = None
-        if settings.ENABLE_LLM and settings.GEMINI_API_KEY:
+        if settings.IA_DISPONIVEL:
             try:
                 ai_analysis = await analisar_redacao_completa(essay_in.text, formatted_matches, essay_in.theme)
             except Exception as e:
@@ -87,7 +87,7 @@ async def create_essay(essay_in: schemas.EssayCreate, db: Session = Depends(data
                 print(f"Erro IA competências: {e}")
 
         llm_punctuation_suggestion = None
-        if num_erros == 0 and settings.ENABLE_LLM and settings.GEMINI_API_KEY:
+        if num_erros == 0 and settings.IA_DISPONIVEL:
             try:
                 llm_punctuation_suggestion = await get_pontuacao_sugestao(essay_in.text)
             except Exception as e:
@@ -121,7 +121,7 @@ async def create_essay(essay_in: schemas.EssayCreate, db: Session = Depends(data
         if not is_manual:
             raise HTTPException(
                 status_code=500,
-                detail="A correção por IA falhou e não gerou pontuação para a redação. Defina GEMINI_API_KEY no backend para análise ENEM."
+                detail="A correção por IA falhou e não gerou pontuação para a redação. Verifique a configuração de IA no backend."
             )
 
     score_c1 = essay_in.score_c1 if essay_in.score_c1 > 0 else c1

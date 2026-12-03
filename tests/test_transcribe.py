@@ -22,16 +22,16 @@ def ia_que_responde(valor):
     async def falsa(*args, **kwargs):
         return valor
 
-    return patch.object(transcribe, "executar_chamada_gemini_com_retry", falsa)
+    return patch.object(transcribe, "executar_chamada_ia", falsa)
 
 
-com_chave = lambda: patch.multiple(settings, GEMINI_API_KEY="x", ENABLE_LLM=True)
+com_chave = lambda: patch.multiple(settings, AI_PROVIDER="gemini", GEMINI_API_KEY="x", ENABLE_LLM=True)
 
 
 class Transcricao(unittest.TestCase):
     def test_sem_chave_fica_indisponivel_e_sem_termos_tecnicos(self):
-        with patch.object(settings, "GEMINI_API_KEY", ""):
-            self.assertEqual(cliente.get("/v2/features").json(), {"photo": False})
+        with patch.multiple(settings, AI_PROVIDER="gemini", GEMINI_API_KEY=""):
+            self.assertFalse(cliente.get("/v2/features").json()["photo"])
             resposta = enviar()
         self.assertEqual(resposta.status_code, 503)
         self.assertNotIn("GEMINI", resposta.text)

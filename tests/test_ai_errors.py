@@ -72,8 +72,8 @@ class ValidacaoDaIA(unittest.TestCase):
         async def explode(*args, **kwargs):
             raise RuntimeError("fora do ar")
 
-        with patch.object(settings, "GEMINI_API_KEY", "x"), patch.object(settings, "ENABLE_LLM", True), patch.object(
-            ai_errors, "executar_chamada_gemini_com_retry", explode
+        with patch.multiple(settings, AI_PROVIDER="gemini", GEMINI_API_KEY="x", ENABLE_LLM=True), patch.object(
+            ai_errors, "executar_chamada_ia", explode
         ):
             self.assertEqual(asyncio.run(ai_errors.detectar_erros_com_ia("Texto.", [])), [])
 

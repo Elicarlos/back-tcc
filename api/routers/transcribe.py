@@ -10,7 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from core.config import settings
-from services.ai_service import executar_chamada_gemini_com_retry
+from services.ai_service import executar_chamada_ia
 
 router = APIRouter(prefix="/v2", tags=["foto"])
 
@@ -35,7 +35,7 @@ Se a imagem não tiver texto manuscrito legível: {"texto": ""}"""
 
 
 def disponivel() -> bool:
-    return bool(settings.ENABLE_LLM and settings.GEMINI_API_KEY)
+    return settings.IA_DISPONIVEL
 
 
 def ler_transcricao(resposta: Optional[str]) -> str:
@@ -55,16 +55,17 @@ def ler_transcricao(resposta: Optional[str]) -> str:
 
 @router.get("/features")
 def features():
-    """O front só mostra o botão de foto quando a transcrição pode funcionar."""
-    return {"photo": disponivel()}
+    """O que o servidor consegue fazer agora: o front decide o que mostrar."""
+    return {"photo": disponivel(), "ai": settings.IA_DISPONIVEL}
 
 
 @router.post("/transcribe")
 async def transcribe(image: UploadFile = File(...)):
     if not disponivel():
         raise HTTPException(status_code=503, detail="A leitura de fotos está indisponível agora. Digite sua redação.")
-    if image.content_type not in TIPOS_ACEITOS:
-        raise HTTPException(status_code=400, detail="Envie uma foto em JPG, PNG, WEBP ou HEIC.")
+    aceitos = TIPOS_ACEITOS if settings.AI_PROVIDER == "gemini" else TIPOS_ACEITOS - {"image/heic", "image/heif"}
+    if image.content_type not in aceitos:
+        raise HTTPException(status_code=400, detail="Envie uma foto em JPG, PNG ou WEBP.")
 
     dados = await image.read(TAMANHO_MAXIMO + 1)
     if len(dados) > TAMANHO_MAXIMO:
@@ -74,7 +75,7 @@ async def transcribe(image: UploadFile = File(...)):
 
     try:
         resposta = await asyncio.wait_for(
-            executar_chamada_gemini_com_retry(
+            executar_chamada_ia(
                 PROMPT, temperature=0.0, response_mime_type="application/json",
                 image_bytes=dados, mime_type=image.content_type,
             ),

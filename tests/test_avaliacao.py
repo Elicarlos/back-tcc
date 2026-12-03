@@ -1,0 +1,57 @@
+"""Nota só existe quando a IA avalia de verdade. Rodar: python -m unittest discover -s tests -t ."""
+import asyncio
+import json
+import unittest
+from unittest.mock import patch
+
+from core.config import settings
+from services import avaliacao
+from services.ai_service import analisar_redacao_completa_por_competencias
+
+TEMA = "Tema de teste sobre cuidado"
+TEXTO = "palavra " * 60
+VALIDO = {"anulado": False, "motivo": "nenhum", "justificativa": "ok", "nota": 160, "detalhes": {}}
+
+
+def rodar(responder):
+    pedidos = []
+
+    async def falsa(prompt, **kwargs):
+        pedidos.append(prompt)
+        return responder(prompt)
+
+    with patch.multiple(settings, AI_PROVIDER="gemini", GEMINI_API_KEY="x", ENABLE_LLM=True), patch.object(
+        avaliacao, "executar_chamada_ia", falsa
+    ):
+        return asyncio.run(analisar_redacao_completa_por_competencias(TEXTO, TEMA, [])), pedidos
+
+
+class Competencias(unittest.TestCase):
+    def test_soma_as_cinco_e_a_c5_recebe_o_tema(self):
+        resultado, pedidos = rodar(lambda p: json.dumps(VALIDO))
+        self.assertEqual(resultado["pontuacao_estimada"]["total"], 800)
+        c5 = next(p for p in pedidos if "Analise a Competência V " in p)
+        self.assertIn(TEMA, c5)
+
+    def test_falha_em_uma_competencia_nao_vira_120(self):
+        for ruim in (None, "não sei", '{"nota": 150, "justificativa": "x"}', '{"nota": "160", "justificativa": "x"}', '{"nota": 160}'):
+            with self.assertRaises(avaliacao.AnaliseIndisponivel, msg=ruim):
+                rodar(lambda p, r=ruim: r if "Competência III" in p else json.dumps(VALIDO))
+
+    def test_sem_verificacao_de_anulacao_nao_ha_nota(self):
+        with self.assertRaises(avaliacao.AnaliseIndisponivel):
+            rodar(lambda p: None if "anulação total" in p else json.dumps(VALIDO))
+
+    def test_tenta_de_novo_antes_de_desistir(self):
+        vistas = []
+
+        def instavel(prompt):
+            vistas.append(prompt)
+            return "quebrado" if vistas.count(prompt) == 1 else "```json\n" + json.dumps(VALIDO) + "\n```"
+
+        resultado, _ = rodar(instavel)
+        self.assertEqual(resultado["pontuacao_estimada"]["total"], 800)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -34,3 +34,12 @@ Thumbs.db
 .idea/
 *.sublime-workspace
 client_secret.json
+
+# Banco local (tem dados pessoais) e cache do Python: nunca versionar
+*.db
+*.sqlite3
+__pycache__/
+*.pyc
+
+# Credenciais do Google (OAuth)
+client_secret*.json

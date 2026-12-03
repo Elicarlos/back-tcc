@@ -33,6 +33,21 @@ class Competencias(unittest.TestCase):
         c5 = next(p for p in pedidos if "Analise a Competência V " in p)
         self.assertIn(TEMA, c5)
 
+    def test_tema_livre_nao_e_tratado_como_proposta(self):
+        pedidos = []
+
+        async def falsa(prompt, **kwargs):
+            pedidos.append(prompt)
+            return json.dumps(VALIDO)
+
+        with patch.multiple(settings, AI_PROVIDER="gemini", GEMINI_API_KEY="x", ENABLE_LLM=True), patch.object(
+            avaliacao, "executar_chamada_ia", falsa
+        ):
+            asyncio.run(analisar_redacao_completa_por_competencias(TEXTO, "Tema Livre", []))
+        anulacao = next(p for p in pedidos if "anulação total" in p)
+        self.assertIn("NÃO anule por fuga ao tema", anulacao)
+        self.assertNotIn("Tema da Proposta", anulacao)
+
     def test_falha_em_uma_competencia_nao_vira_120(self):
         for ruim in (None, "não sei", '{"nota": 150, "justificativa": "x"}', '{"nota": "160", "justificativa": "x"}', '{"nota": 160}'):
             with self.assertRaises(avaliacao.AnaliseIndisponivel, msg=ruim):

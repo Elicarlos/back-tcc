@@ -22,7 +22,11 @@ async def verificar_anulacao_total(texto: str, tema: Optional[str] = None) -> Di
     if not settings.IA_DISPONIVEL:
         raise AnaliseIndisponivel("Verificação de anulação")
 
-    contexto_tema = f"Tema da Proposta: \"{tema}\"" if tema else "Tema não especificado."
+    contexto_tema = (
+        f"Tema da Proposta: \"{tema}\""
+        if tema
+        else "Tema não especificado: não há proposta, então NÃO anule por fuga ao tema."
+    )
 
     prompt = f"""Você é um avaliador oficial de redações do ENEM.
     Analise o texto abaixo e determine se ele comete alguma infração que resulte em anulação total (nota zero) de acordo com os critérios do ENEM.

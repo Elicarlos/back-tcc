@@ -578,8 +578,20 @@ async def analisar_imagem_redacao(image_bytes: bytes, mime_type: str, tema: Opti
         return None
 
 
+# Como o motivo da anulação aparece para o aluno.
+NOMES_DE_ANULACAO = {
+    "fuga_tema": "fuga ao tema",
+    "tipo_textual": "não ser um texto dissertativo-argumentativo",
+    "texto_insuficiente": "texto insuficiente",
+    "partes_desconectadas": "trechos desconectados do tema",
+}
+
+
 async def analisar_redacao_completa_por_competencias(texto: str, tema: Optional[str], erros_languagetool: List[Dict]) -> Dict:
     """Orquestra a análise das 5 competências do ENEM de forma individualizada de maneira concorrente."""
+    # "Tema Livre" é o texto sem proposta: não há tema de que fugir.
+    if tema and tema.strip().lower() == "tema livre":
+        tema = None
     from services.competencies_service import (
         analisar_competencia_1,
         analisar_competencia_2,
@@ -596,16 +608,17 @@ async def analisar_redacao_completa_por_competencias(texto: str, tema: Optional[
         if validacao.get("anulado"):
             motivo = validacao.get("motivo")
             justificativa = validacao.get("justificativa")
+            explicacao = f"Redação anulada por {NOMES_DE_ANULACAO.get(motivo, 'infração às regras do ENEM')}: {justificativa}"
             return {
                 "pontuacao_estimada": {
                     "c1": 0, "c2": 0, "c3": 0, "c4": 0, "c5": 0, "total": 0
                 },
                 "detalhes_competencias": {
-                    "c1": {"nota": 0, "justificativa": f"Redação anulada por {motivo}: {justificativa}", "detalhes": {}},
-                    "c2": {"nota": 0, "justificativa": f"Redação anulada por {motivo}: {justificativa}", "detalhes": {}},
-                    "c3": {"nota": 0, "justificativa": f"Redação anulada por {motivo}: {justificativa}", "detalhes": {}},
-                    "c4": {"nota": 0, "justificativa": f"Redação anulada por {motivo}: {justificativa}", "detalhes": {}},
-                    "c5": {"nota": 0, "justificativa": f"Redação anulada por {motivo}: {justificativa}", "detalhes": {}}
+                    "c1": {"nota": 0, "justificativa": explicacao, "detalhes": {}},
+                    "c2": {"nota": 0, "justificativa": explicacao, "detalhes": {}},
+                    "c3": {"nota": 0, "justificativa": explicacao, "detalhes": {}},
+                    "c4": {"nota": 0, "justificativa": explicacao, "detalhes": {}},
+                    "c5": {"nota": 0, "justificativa": explicacao, "detalhes": {}}
                 },
                 "anulado": True,
                 "motivo_anulacao": motivo,

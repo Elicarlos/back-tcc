@@ -4,6 +4,7 @@ import uvicorn
 import database
 import models
 from core.config import settings
+from services.temas import sincronizar_temas
 from services.text_service import text_service
 
 from api.routers import (
@@ -38,26 +39,10 @@ async def startup_event():
         
         db_session = database.SessionLocal()
         try:
-            if db_session.query(models.Theme).count() == 0:
-                print("Populando banco de dados com temas iniciais do ENEM...")
-                temas_iniciais = [
-                    {"title": "Desafios para a valorização da herança africana no Brasil", "source": "ENEM 2024"},
-                    {"title": "Desafios para o enfrentamento da invisibilidade do trabalho de cuidado realizado pela mulher", "source": "ENEM 2023"},
-                    {"title": "Valorização de comunidades e povos tradicionais", "source": "ENEM 2022"},
-                    {"title": "Invisibilidade e registro civil: garantia de acesso à cidadania no Brasil", "source": "ENEM 2021"},
-                    {"title": "O estigma associado às doenças mentais na sociedade brasileira", "source": "ENEM 2020"},
-                    {"title": "Democratização do acesso ao cinema no Brasil", "source": "ENEM 2019"},
-                    {"title": "Manipulação do comportamento do usuário pelo controle de dados na internet", "source": "ENEM 2018"},
-                    {"title": "Desafios para a formação educacional de surdos no Brasil", "source": "ENEM 2017"},
-                    {"title": "Caminhos para combater a intolerância religiosa no Brasil", "source": "ENEM 2016"}
-                ]
-                for tema_item in temas_iniciais:
-                    db_theme = models.Theme(title=tema_item["title"], source=tema_item["source"])
-                    db_session.add(db_theme)
-                db_session.commit()
-                print("✓ Temas iniciais do ENEM cadastrados com sucesso.")
+            sincronizar_temas(db_session)
+            print("✓ Temas oficiais do ENEM em dia.")
         except Exception as populate_err:
-            print(f"⚠ Erro ao popular temas iniciais: {populate_err}")
+            print(f"⚠ Erro ao atualizar os temas oficiais: {populate_err}")
             db_session.rollback()
         finally:
             db_session.close()

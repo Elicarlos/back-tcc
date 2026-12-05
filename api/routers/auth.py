@@ -3,9 +3,8 @@ from sqlalchemy.orm import Session
 import database
 import models
 import schemas
-from core.security import obter_hash_senha, verificar_senha
+from core.security import SEM_SENHA, obter_hash_senha, verificar_senha
 import httpx
-import uuid
 from core.config import settings
 from core.sessao import criar_token
 
@@ -83,7 +82,7 @@ async def google_login(google_in: schemas.UserGoogleLogin, db: Session = Depends
         user = models.User(
             name=name,
             email=email,
-            password_hash=obter_hash_senha(str(uuid.uuid4())),  # conta só-Google: senha aleatória inutilizável
+            password_hash=SEM_SENHA,
             role="student",
         )
         db.add(user)

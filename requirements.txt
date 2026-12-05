@@ -9,6 +9,8 @@ sqlalchemy==2.0.23
 alembic==1.12.1
 psycopg2-binary==2.9.9
 passlib[bcrypt]==1.7.4
+# O passlib 1.7.4 quebra com o bcrypt 4.1 ou mais novo.
+bcrypt==4.0.1
 python-jose[cryptography]==3.3.0
 email-validator>=2.0.0
 python-multipart>=0.0.7

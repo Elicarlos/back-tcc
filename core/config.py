@@ -37,6 +37,8 @@ class Settings:
     SESSAO_DIAS: int = int(os.getenv("SESSAO_DIAS", "7"))
     # Pedidos à IA por conta e por dia (uma correção usa 2). E-mails em ADMIN_EMAILS não têm limite.
     LIMITE_DIARIO_IA: int = int(os.getenv("LIMITE_DIARIO_IA", "30"))
+    # Correções completas (com nota) que cada conta ganha ao entrar. Administradores não têm limite.
+    CORRECOES_GRATIS: int = int(os.getenv("CORRECOES_GRATIS", "1"))
     ADMIN_EMAILS: tuple = tuple(e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip())
     # Rotas de escolas/turmas/atividades/redações-por-conta não têm autenticação.
     # Ficam desligadas até existir sessão de usuário (o app hoje é só do aluno).

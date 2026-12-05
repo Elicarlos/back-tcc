@@ -77,6 +77,14 @@ class UsoDiario(Base):
     pedidos = Column(Integer, default=0, nullable=False)
 
 
+class CorrecaoUsada(Base):
+    """Quantas correções com nota cada conta já usou da cota grátis."""
+    __tablename__ = "correcoes_usadas"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    usadas = Column(Integer, default=0, nullable=False)
+
+
 class Activity(Base):
     __tablename__ = "activities"
 

@@ -8,11 +8,11 @@ from fastapi.testclient import TestClient
 
 from api.routers import transcribe
 from core.config import settings
-from core.sessao import usar_ia
+from core.sessao import exigir_correcao_disponivel
 
 app = FastAPI()
 app.include_router(transcribe.router)
-app.dependency_overrides[usar_ia] = lambda: None  # a sessão é testada em test_sessao.py
+app.dependency_overrides[exigir_correcao_disponivel] = lambda: None  # a sessão é testada em test_sessao.py
 cliente = TestClient(app)
 
 

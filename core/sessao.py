@@ -80,3 +80,77 @@ def usar_ia(
         raise HTTPException(status_code=429, detail="Você atingiu o limite de correções de hoje. Volte amanhã.")
     db.commit()
     return usuario
+
+
+SEM_COTA = "Você já usou sua correção grátis."
+
+
+def _eh_admin(usuario: models.User) -> bool:
+    return usuario.email.lower() in settings.ADMIN_EMAILS
+
+
+def exigir_correcao_disponivel(
+    usuario: models.User = Depends(usar_ia),
+    db: Session = Depends(database.get_db),
+) -> models.User:
+    """Para os passos que antecedem a nota (português e foto): não gastam a cota, mas exigem saldo."""
+    if _eh_admin(usuario):
+        return usuario
+    uso = db.get(models.CorrecaoUsada, usuario.id)
+    if (uso.usadas if uso else 0) >= settings.CORRECOES_GRATIS:
+        raise HTTPException(status_code=429, detail=SEM_COTA)
+    return usuario
+
+
+class Reserva:
+    """Uma correção separada da cota. Quem não entrega a nota devolve."""
+
+    def __init__(self, db: Session, user_id: int | None):
+        self._db, self._user_id = db, user_id
+
+    def devolver(self) -> None:
+        if self._user_id is None:
+            return
+        self._db.rollback()
+        self._db.query(models.CorrecaoUsada).filter_by(user_id=self._user_id).update(
+            {models.CorrecaoUsada.usadas: models.CorrecaoUsada.usadas - 1}, synchronize_session=False
+        )
+        self._db.commit()
+        self._user_id = None
+
+
+def _reservar(db: Session, user_id: int) -> None:
+    da_conta = db.query(models.CorrecaoUsada).filter_by(user_id=user_id)
+    com_saldo = da_conta.filter(models.CorrecaoUsada.usadas < settings.CORRECOES_GRATIS)
+    somar = {models.CorrecaoUsada.usadas: models.CorrecaoUsada.usadas + 1}
+
+    contou = com_saldo.update(somar, synchronize_session=False)
+    if not contou and da_conta.first() is None and settings.CORRECOES_GRATIS > 0:
+        try:
+            db.add(models.CorrecaoUsada(user_id=user_id, usadas=1))
+            db.commit()
+            return
+        except IntegrityError:
+            db.rollback()
+            contou = com_saldo.update(somar, synchronize_session=False)
+    if not contou:
+        raise HTTPException(status_code=429, detail=SEM_COTA)
+    db.commit()
+
+
+def usar_correcao(
+    usuario: models.User = Depends(usar_ia),
+    db: Session = Depends(database.get_db),
+):
+    """Gasta uma correção da cota. Se o pedido falhar, ela volta para a conta."""
+    if _eh_admin(usuario):
+        yield Reserva(db, None)
+        return
+    user_id = usuario.id
+    _reservar(db, user_id)
+    reserva = Reserva(db, user_id)
+    try:
+        yield reserva
+    except Exception:
+        reserva.devolver()
+        raise

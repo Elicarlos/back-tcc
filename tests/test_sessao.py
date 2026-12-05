@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -12,7 +12,7 @@ import database
 import models
 from api.routers import analysis, auth, themes, transcribe
 from core.config import settings
-from core.sessao import criar_token, usar_ia
+from core.sessao import Reserva, criar_token, usar_correcao, usar_ia
 
 
 class Sessao(unittest.TestCase):
@@ -35,6 +35,14 @@ class Sessao(unittest.TestCase):
 
         @app.post("/uso", dependencies=[Depends(usar_ia)])
         def uso():
+            return {}
+
+        @app.post("/nota")
+        def nota(falhar: bool = False, sem_nota: bool = False, reserva: Reserva = Depends(usar_correcao)):
+            if falhar:
+                raise HTTPException(status_code=503)
+            if sem_nota:
+                reserva.devolver()
             return {}
 
         app.dependency_overrides[database.get_db] = banco
@@ -63,6 +71,23 @@ class Sessao(unittest.TestCase):
             self.assertEqual(codigos, [200, 200, 429])
             with patch.object(settings, "ADMIN_EMAILS", ("aluno@exemplo.test",)):
                 self.assertEqual(self.cliente.post("/uso", headers=self.cabecalho).status_code, 200)
+
+    def nota(self, caminho="/nota"):
+        return self.cliente.post(caminho, headers=self.cabecalho).status_code
+
+    def test_uma_correcao_gratis_por_conta(self):
+        with patch.object(settings, "CORRECOES_GRATIS", 1), patch.object(settings, "ADMIN_EMAILS", ()):
+            self.assertEqual([self.nota(), self.nota()], [200, 429])
+            resposta = self.cliente.post("/v2/check", json={"text": "oi"}, headers=self.cabecalho)
+            self.assertEqual(resposta.status_code, 429)
+            with patch.object(settings, "ADMIN_EMAILS", ("aluno@exemplo.test",)):
+                self.assertEqual([self.nota(), self.nota()], [200, 200])
+
+    def test_correcao_sem_nota_nao_gasta_a_cota(self):
+        with patch.object(settings, "CORRECOES_GRATIS", 1), patch.object(settings, "ADMIN_EMAILS", ()):
+            self.assertEqual(self.nota("/nota?falhar=true"), 503)
+            self.assertEqual(self.nota("/nota?sem_nota=true"), 200)
+            self.assertEqual([self.nota(), self.nota()], [200, 429])
 
     def test_so_administrador_altera_temas(self):
         novo = {"title": "Tema de teste"}

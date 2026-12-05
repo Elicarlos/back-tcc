@@ -7,7 +7,7 @@ import database
 import models
 from schemas import TextRequest
 from core.config import settings
-from core.sessao import usar_ia
+from core.sessao import Reserva, exigir_correcao_disponivel, usar_correcao
 from services.text_service import text_service
 from services.ai_errors import detectar_erros_com_ia
 from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
@@ -22,7 +22,7 @@ def recuo_de_paragrafo(match: dict, texto: str) -> bool:
 
 router = APIRouter(prefix="/v2", tags=["analysis"])
 
-@router.post("/check", dependencies=[Depends(usar_ia)])
+@router.post("/check", dependencies=[Depends(exigir_correcao_disponivel)])
 async def check_text(request_data: TextRequest, db: Session = Depends(database.get_db)):
     http_client = text_service.get_client()
     if http_client is None:
@@ -109,8 +109,12 @@ async def check_text(request_data: TextRequest, db: Session = Depends(database.g
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erro interno: {str(e)}")
 
-@router.post("/analyze", dependencies=[Depends(usar_ia)])
-async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(database.get_db)):
+@router.post("/analyze")
+async def analyze_with_ai(
+    request_data: TextRequest,
+    db: Session = Depends(database.get_db),
+    reserva: Reserva = Depends(usar_correcao),
+):
     if not settings.IA_DISPONIVEL:
         raise HTTPException(
             status_code=503,
@@ -170,6 +174,7 @@ async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(datab
             ai_competencies_analysis = await analisar_redacao_completa_por_competencias(request_data.text, request_data.theme, formatted_matches)
         except AnaliseIndisponivel:
             ai_competencies_analysis = None  # sem avaliação completa não há nota da IA
+            reserva.devolver()  # e sem nota a correção não é cobrada
         llm_punctuation_suggestion = None
         
         if num_erros == 0:
@@ -215,7 +220,7 @@ async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(datab
         raise HTTPException(status_code=500, detail=f"Erro interno: {str(e)}")
 
 
-@router.post("/analyze-image", dependencies=[Depends(usar_ia)])
+@router.post("/analyze-image", dependencies=[Depends(usar_correcao)])
 async def analyze_image_with_ai(
     image: UploadFile = FastAPIFile(...),
     theme: Optional[str] = Form(None),

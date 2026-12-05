@@ -32,6 +32,12 @@ class Settings:
     # Quanto o modelo raciocina (Claude e OpenAI): low, medium ou high. Mais esforço custa mais.
     AI_EFFORT: str = os.getenv("AI_EFFORT", "medium").strip().lower()
     GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "")
+    # Sessão de quem entrou. Sem SESSION_SECRET o servidor sorteia uma chave a cada início.
+    SESSION_SECRET: str = os.getenv("SESSION_SECRET", "")
+    SESSAO_DIAS: int = int(os.getenv("SESSAO_DIAS", "7"))
+    # Pedidos à IA por conta e por dia (uma correção usa 2). E-mails em ADMIN_EMAILS não têm limite.
+    LIMITE_DIARIO_IA: int = int(os.getenv("LIMITE_DIARIO_IA", "30"))
+    ADMIN_EMAILS: tuple = tuple(e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip())
     # Rotas de escolas/turmas/atividades/redações-por-conta não têm autenticação.
     # Ficam desligadas até existir sessão de usuário (o app hoje é só do aluno).
     ENABLE_ACCOUNT_API: bool = os.getenv("ENABLE_ACCOUNT_API", "false").lower() == "true"

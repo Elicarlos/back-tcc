@@ -7,6 +7,7 @@ import database
 import models
 from schemas import TextRequest
 from core.config import settings
+from core.sessao import usar_ia
 from services.text_service import text_service
 from services.ai_errors import detectar_erros_com_ia
 from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
@@ -21,7 +22,7 @@ def recuo_de_paragrafo(match: dict, texto: str) -> bool:
 
 router = APIRouter(prefix="/v2", tags=["analysis"])
 
-@router.post("/check")
+@router.post("/check", dependencies=[Depends(usar_ia)])
 async def check_text(request_data: TextRequest, db: Session = Depends(database.get_db)):
     http_client = text_service.get_client()
     if http_client is None:
@@ -108,7 +109,7 @@ async def check_text(request_data: TextRequest, db: Session = Depends(database.g
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erro interno: {str(e)}")
 
-@router.post("/analyze")
+@router.post("/analyze", dependencies=[Depends(usar_ia)])
 async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(database.get_db)):
     if not settings.IA_DISPONIVEL:
         raise HTTPException(
@@ -214,7 +215,7 @@ async def analyze_with_ai(request_data: TextRequest, db: Session = Depends(datab
         raise HTTPException(status_code=500, detail=f"Erro interno: {str(e)}")
 
 
-@router.post("/analyze-image")
+@router.post("/analyze-image", dependencies=[Depends(usar_ia)])
 async def analyze_image_with_ai(
     image: UploadFile = FastAPIFile(...),
     theme: Optional[str] = Form(None),

@@ -33,6 +33,7 @@ class UserResponse(BaseModel):
     classroom_id: Optional[int] = None
     created_at: datetime
     picture: Optional[str] = None  # foto do Google (não é gravada no banco)
+    token: Optional[str] = None  # sessão, só no login (não é gravada no banco)
 
     class Config:
         from_attributes = True

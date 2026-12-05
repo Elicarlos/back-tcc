@@ -7,10 +7,17 @@ from core.security import obter_hash_senha, verificar_senha
 import httpx
 import uuid
 from core.config import settings
+from core.sessao import criar_token
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-@router.post("/register", response_model=schemas.UserResponse)
+def exigir_api_de_contas():
+    """Cadastro e login por senha não confirmam o e-mail: abertos, robôs criariam contas à vontade."""
+    if not settings.ENABLE_ACCOUNT_API:
+        raise HTTPException(status_code=404, detail="Entre com sua conta Google.")
+
+
+@router.post("/register", response_model=schemas.UserResponse, dependencies=[Depends(exigir_api_de_contas)])
 def register_user(user_in: schemas.UserCreate, db: Session = Depends(database.get_db)):
     db_user = db.query(models.User).filter(models.User.email == user_in.email).first()
     if db_user:
@@ -29,7 +36,7 @@ def register_user(user_in: schemas.UserCreate, db: Session = Depends(database.ge
     db.refresh(novo_usuario)
     return novo_usuario
 
-@router.post("/login", response_model=schemas.UserResponse)
+@router.post("/login", response_model=schemas.UserResponse, dependencies=[Depends(exigir_api_de_contas)])
 def login_user(login_in: schemas.UserLogin, db: Session = Depends(database.get_db)):
     user = db.query(models.User).filter(models.User.email == login_in.email).first()
     if not user or not verificar_senha(login_in.password, user.password_hash):
@@ -85,4 +92,5 @@ async def google_login(google_in: schemas.UserGoogleLogin, db: Session = Depends
 
     result = schemas.UserResponse.model_validate(user)
     result.picture = payload.get("picture")
+    result.token = criar_token(user.id)
     return result

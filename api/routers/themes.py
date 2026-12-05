@@ -4,6 +4,7 @@ from typing import List
 import database
 import models
 import schemas
+from core.sessao import exigir_admin
 
 router = APIRouter(prefix="/themes", tags=["themes"])
 
@@ -11,7 +12,7 @@ router = APIRouter(prefix="/themes", tags=["themes"])
 def list_themes(db: Session = Depends(database.get_db)):
     return db.query(models.Theme).filter(models.Theme.active == True).order_by(models.Theme.source.desc(), models.Theme.created_at.desc()).all()
 
-@router.post("", response_model=schemas.ThemeResponse)
+@router.post("", response_model=schemas.ThemeResponse, dependencies=[Depends(exigir_admin)])
 def create_theme(theme: schemas.ThemeCreate, db: Session = Depends(database.get_db)):
     existing = db.query(models.Theme).filter(models.Theme.title == theme.title).first()
     if existing:
@@ -29,7 +30,7 @@ def create_theme(theme: schemas.ThemeCreate, db: Session = Depends(database.get_
     db.refresh(db_theme)
     return db_theme
 
-@router.delete("/{theme_id}")
+@router.delete("/{theme_id}", dependencies=[Depends(exigir_admin)])
 def delete_theme(theme_id: int, db: Session = Depends(database.get_db)):
     db_theme = db.query(models.Theme).filter(models.Theme.id == theme_id).first()
     if not db_theme:

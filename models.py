@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, JSON, Boolean
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, JSON, Boolean, Date
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from database import Base
@@ -66,6 +66,15 @@ class User(Base):
     school = relationship("School", back_populates="users")
     classroom = relationship("Classroom", back_populates="users")
     essays = relationship("Essay", back_populates="student", cascade="all, delete-orphan")
+
+
+class UsoDiario(Base):
+    """Quantos pedidos de IA cada conta fez no dia."""
+    __tablename__ = "uso_diario"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    dia = Column(Date, primary_key=True)
+    pedidos = Column(Integer, default=0, nullable=False)
 
 
 class Activity(Base):

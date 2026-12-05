@@ -7,9 +7,10 @@ import asyncio
 import json
 from typing import Optional
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from core.config import settings
+from core.sessao import usar_ia
 from services.ai_service import executar_chamada_ia
 
 router = APIRouter(prefix="/v2", tags=["foto"])
@@ -59,7 +60,7 @@ def features():
     return {"photo": disponivel(), "ai": settings.IA_DISPONIVEL}
 
 
-@router.post("/transcribe")
+@router.post("/transcribe", dependencies=[Depends(usar_ia)])
 async def transcribe(image: UploadFile = File(...)):
     if not disponivel():
         raise HTTPException(status_code=503, detail="A leitura de fotos está indisponível agora. Digite sua redação.")

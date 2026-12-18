@@ -21,13 +21,17 @@ class Settings:
     LANGUAGETOOL_TIMEOUT: float = float(os.getenv("LANGUAGETOOL_TIMEOUT", "30.0"))
     
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    # Chaves extras do mesmo provedor, separadas por vírgula: usadas em rodízio quando a principal estourar a cota.
+    GEMINI_API_KEYS_EXTRA: str = os.getenv("GEMINI_API_KEYS", "")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     ENABLE_LLM: bool = os.getenv("ENABLE_LLM", "true").lower() == "true"
     # Qual IA corrige: "gemini", "anthropic" ou "openai". Só a chave do provedor escolhido é usada.
     AI_PROVIDER: str = os.getenv("AI_PROVIDER", "gemini").strip().lower()
     ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
+    ANTHROPIC_API_KEYS_EXTRA: str = os.getenv("ANTHROPIC_API_KEYS", "")
     ANTHROPIC_MODEL: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+    OPENAI_API_KEYS_EXTRA: str = os.getenv("OPENAI_API_KEYS", "")
     OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-6-luna")
     # Quanto o modelo raciocina (Claude e OpenAI): low, medium ou high. Mais esforço custa mais.
     AI_EFFORT: str = os.getenv("AI_EFFORT", "medium").strip().lower()
@@ -56,6 +60,16 @@ class Settings:
     @property
     def AI_API_KEY(self) -> str:
         return self._do_provedor("API_KEY")
+
+    @property
+    def AI_API_KEYS(self) -> tuple:
+        """Todas as chaves do provedor ativo: a principal primeiro, depois as extras (sem repetir)."""
+        principal = self.AI_API_KEY
+        extras_raw = self._do_provedor("API_KEYS_EXTRA")
+        extras = [c.strip() for c in extras_raw.split(",") if c.strip()]
+        chaves = [principal] if principal else []
+        chaves += [c for c in extras if c not in chaves]
+        return tuple(chaves)
 
     @property
     def IA_DISPONIVEL(self) -> bool:

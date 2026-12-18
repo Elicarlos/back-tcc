@@ -7,7 +7,7 @@ import database
 import models
 from schemas import TextRequest
 from core.config import settings
-from core.sessao import Reserva, exigir_correcao_disponivel, usar_correcao
+from core.sessao import Reserva, exigir_admin, exigir_correcao_disponivel, usar_correcao
 from services.text_service import text_service
 from services.ai_errors import detectar_erros_com_ia
 from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
@@ -21,6 +21,29 @@ def recuo_de_paragrafo(match: dict, texto: str) -> bool:
 
 
 router = APIRouter(prefix="/v2", tags=["analysis"])
+
+@router.get("/admin/uso-tokens", dependencies=[Depends(exigir_admin)])
+def uso_tokens(db: Session = Depends(database.get_db)):
+    """Quantos tokens de entrada/saída cada modelo gastou, por dia, desde que o log existe."""
+    linhas = db.query(models.UsoTokensIA).order_by(
+        models.UsoTokensIA.dia.desc(), models.UsoTokensIA.provider, models.UsoTokensIA.model
+    ).all()
+    total = {
+        "tokens_entrada": sum(l.tokens_entrada for l in linhas),
+        "tokens_saida": sum(l.tokens_saida for l in linhas),
+        "chamadas": sum(l.chamadas for l in linhas),
+    }
+    return {
+        "total": total,
+        "por_dia": [
+            {
+                "provider": l.provider, "model": l.model, "dia": l.dia.isoformat(),
+                "tokens_entrada": l.tokens_entrada, "tokens_saida": l.tokens_saida, "chamadas": l.chamadas,
+            }
+            for l in linhas
+        ],
+    }
+
 
 @router.post("/check", dependencies=[Depends(exigir_correcao_disponivel)])
 async def check_text(request_data: TextRequest, db: Session = Depends(database.get_db)):

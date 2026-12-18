@@ -85,6 +85,18 @@ class CorrecaoUsada(Base):
     usadas = Column(Integer, default=0, nullable=False)
 
 
+class UsoTokensIA(Base):
+    """Quantos tokens de entrada/saída cada modelo de IA gastou, somado por dia."""
+    __tablename__ = "uso_tokens_ia"
+
+    provider = Column(String, primary_key=True)
+    model = Column(String, primary_key=True)
+    dia = Column(Date, primary_key=True)
+    tokens_entrada = Column(Integer, default=0, nullable=False)
+    tokens_saida = Column(Integer, default=0, nullable=False)
+    chamadas = Column(Integer, default=0, nullable=False)
+
+
 class Activity(Base):
     __tablename__ = "activities"
 

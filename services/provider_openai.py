@@ -6,6 +6,8 @@ para consulta posterior. Os logs nunca incluem o texto do aluno.
 import base64
 from typing import Optional
 
+from services.chave_pool import ErroDeChave
+
 TIPOS_DE_IMAGEM = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 # Inclui os tokens de raciocínio.
 MAX_TOKENS = 16000
@@ -42,6 +44,8 @@ async def chamar(
             )
     except openai.APIStatusError as erro:
         print(f"[ERRO] OpenAI respondeu {erro.status_code} ({type(erro).__name__}) com o modelo {modelo}.")
+        if erro.status_code in (401, 403, 429):
+            raise ErroDeChave(permanente=erro.status_code in (401, 403)) from erro
         return None
     except openai.APIConnectionError as erro:
         print(f"[ERRO] Sem conexão com a API da OpenAI ({type(erro).__name__}).")
@@ -50,6 +54,11 @@ async def chamar(
     if resposta.status != "completed":
         print(f"[AVISO] OpenAI não completou a resposta: {resposta.status}.")
         return None
+
+    uso = resposta.usage
+    print(f"[TOKENS] openai {modelo}: entrada={uso.input_tokens} saída={uso.output_tokens} total={uso.total_tokens}")
+    from services.uso_tokens import registrar as registrar_uso_tokens
+    registrar_uso_tokens("openai", modelo, uso.input_tokens, uso.output_tokens)
 
     texto = (resposta.output_text or "").strip()
     return texto or None

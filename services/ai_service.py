@@ -5,6 +5,10 @@ import google.generativeai as genai
 import google.api_core.exceptions
 from core.config import settings
 from services import provider_anthropic, provider_openai
+from services.chave_pool import (
+    ErroDeChave, disponiveis as chaves_disponiveis, marcar_morta as marcar_chave_morta,
+    mascarar as mascarar_chave, proxima as proxima_chave,
+)
 
 if settings.GEMINI_API_KEY:
     genai.configure(api_key=settings.GEMINI_API_KEY)
@@ -16,9 +20,11 @@ _gemini_semaphore = asyncio.Semaphore(1)
 _ia_semaphore = asyncio.Semaphore(5)
 PROVEDORES = {"anthropic": provider_anthropic, "openai": provider_openai}
 
+# Modelos que a API já recusou com 404/"no longer available": fica para o processo inteiro,
+# ao contrário do "excluir" de uma chamada, que é descartado assim que ela termina.
+_MODELOS_MORTOS: set = set()
+
 MODELOS_PADRAO_PRIORIDADE = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
     "gemini-flash-latest",
     "gemini-2.5-pro",
     "gemini-2.0-flash",
@@ -114,7 +120,7 @@ def obter_candidatos_gemini() -> List[str]:
 def obter_modelo_gemini(excluir: Optional[set] = None):
     """Obtém um modelo Gemini válido, com suporte a rotacionar caso algum falhe."""
     global _modelo_gemini_cache
-    excluir = excluir or set()
+    excluir = (excluir or set()) | _MODELOS_MORTOS
 
     if _modelo_gemini_cache is not None and _modelo_gemini_cache.model_name not in excluir:
         return _modelo_gemini_cache
@@ -145,7 +151,9 @@ async def executar_chamada_gemini_com_retry(
     """
     Executa a chamada ao Gemini de forma centralizada e resiliente.
     - Garante concorrência máxima de 1 usando semáforo.
-    - Rotaciona automaticamente para outro modelo disponível em caso de 404 ou cota 0 (429).
+    - Em cota estourada (429), tenta antes outra chave de GEMINI_API_KEYS (mais barato: o modelo
+      continua o preferido); só troca de modelo quando todas as chaves já falharam nesta chamada.
+    - Rotaciona automaticamente para outro modelo disponível em caso de 404.
     - Usa asyncio.to_thread para não bloquear o event loop do FastAPI.
     """
     global _gemini_semaphore, _modelo_gemini_cache
@@ -153,6 +161,8 @@ async def executar_chamada_gemini_com_retry(
     async with _gemini_semaphore:
         await asyncio.sleep(0.5)
 
+        chaves = settings.AI_API_KEYS
+        chaves_com_falha: set = set()
         modelos_com_falha: set = set()
         tentativas = 4
         delay = 1.5
@@ -162,6 +172,10 @@ async def executar_chamada_gemini_com_retry(
             if model is None:
                 print("[ERRO] Nenhum modelo Gemini disponível após fallbacks.")
                 return None
+
+            chave = proxima_chave("gemini", chaves, excluir=chaves_com_falha)
+            if chave:
+                genai.configure(api_key=chave)
 
             try:
                 config_args = {"temperature": temperature}
@@ -193,26 +207,63 @@ async def executar_chamada_gemini_com_retry(
                 if response and response.text:
                     texto_resposta = response.text.strip()
                     if texto_resposta:
+                        uso = getattr(response, "usage_metadata", None)
+                        if uso:
+                            print(
+                                f"[TOKENS] gemini {model.model_name}: "
+                                f"entrada={uso.prompt_token_count} saída={uso.candidates_token_count} "
+                                f"total={uso.total_token_count}"
+                            )
+                            from services.uso_tokens import registrar as registrar_uso_tokens
+                            registrar_uso_tokens(
+                                "gemini", model.model_name, uso.prompt_token_count, uso.candidates_token_count
+                            )
                         return texto_resposta
 
                 print(f"[AVISO] Resposta do Gemini veio vazia ({model.model_name}, tentativa {tentativa}/{tentativas}).")
 
             except google.api_core.exceptions.ResourceExhausted as re_err:
                 err_str = str(re_err)
-                print(f"[AVISO] Rate limit/cota (429) em {model.model_name}: {err_str[:180]}")
-                modelos_com_falha.add(model.model_name)
-                if _modelo_gemini_cache and _modelo_gemini_cache.model_name == model.model_name:
-                    _modelo_gemini_cache = None
+                print(f"[AVISO] Rate limit/cota (429) em {model.model_name} (chave {mascarar_chave(chave)}): {err_str[:180]}")
+                if chave:
+                    chaves_com_falha.add(chave)
+                if not chave or not chaves_disponiveis(chaves, chaves_com_falha):
+                    # Nenhuma chave livre pra este modelo agora: troca de modelo e dá nova chance às chaves.
+                    modelos_com_falha.add(model.model_name)
+                    chaves_com_falha.clear()
+                    if _modelo_gemini_cache and _modelo_gemini_cache.model_name == model.model_name:
+                        _modelo_gemini_cache = None
+                elif chave:
+                    print(f"[AVISO] Tentando outra chave Gemini no lugar de {mascarar_chave(chave)}.")
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 6.0)
 
             except Exception as e:
                 error_msg = str(e)
                 print(f"[ERRO] Falha ao chamar Gemini ({model.model_name}, tentativa {tentativa}/{tentativas}): {error_msg[:220]}")
-                if any(k in error_msg.lower() for k in ("404", "not found", "deprecated", "429", "quota", "resourceexhausted")):
+                msg = error_msg.lower()
+                # Definitivo (o modelo não existe mais para esta conta): nunca mais tentar, nem em chamadas futuras.
+                if any(k in msg for k in ("404", "not found", "deprecated", "no longer available")):
+                    _MODELOS_MORTOS.add(model.model_name)
                     modelos_com_falha.add(model.model_name)
                     if _modelo_gemini_cache and _modelo_gemini_cache.model_name == model.model_name:
                         _modelo_gemini_cache = None
+                # Chave inválida (nunca vai funcionar): banida pro processo inteiro.
+                elif chave and any(k in msg for k in ("api key not valid", "api_key_invalid", "permission_denied", "401", "403")):
+                    marcar_chave_morta(chave)
+                    chaves_com_falha.add(chave)
+                    print(f"[AVISO] Chave Gemini {mascarar_chave(chave)} banida (autenticação inválida).")
+                # Transitório (cota/limite): tenta outra chave antes de trocar de modelo.
+                elif any(k in msg for k in ("429", "quota", "resourceexhausted")):
+                    if chave:
+                        chaves_com_falha.add(chave)
+                    if not chave or not chaves_disponiveis(chaves, chaves_com_falha):
+                        modelos_com_falha.add(model.model_name)
+                        chaves_com_falha.clear()
+                        if _modelo_gemini_cache and _modelo_gemini_cache.model_name == model.model_name:
+                            _modelo_gemini_cache = None
+                    elif chave:
+                        print(f"[AVISO] Chave Gemini {mascarar_chave(chave)} com cota estourada, tentando outra chave.")
                 if tentativa == tentativas:
                     break
                 await asyncio.sleep(delay)
@@ -255,11 +306,28 @@ async def executar_chamada_ia(
         print(f"[ERRO] AI_PROVIDER desconhecido: {settings.AI_PROVIDER}")
         return None
 
+    chaves = settings.AI_API_KEYS
+    chaves_com_falha: set = set()
+    resposta = None
     async with _ia_semaphore:
-        resposta = await provedor.chamar(
-            prompt, chave=settings.AI_API_KEY, modelo=settings.AI_MODEL, esforco=settings.AI_EFFORT,
-            image_bytes=image_bytes, mime_type=mime_type,
-        )
+        for _ in range(max(1, len(chaves))):
+            chave = proxima_chave(settings.AI_PROVIDER, chaves, excluir=chaves_com_falha)
+            if chave is None:
+                break
+            try:
+                resposta = await provedor.chamar(
+                    prompt, chave=chave, modelo=settings.AI_MODEL, esforco=settings.AI_EFFORT,
+                    image_bytes=image_bytes, mime_type=mime_type,
+                )
+                break
+            except ErroDeChave as erro_chave:
+                chaves_com_falha.add(chave)
+                if erro_chave.permanente:
+                    marcar_chave_morta(chave)
+                    print(f"[AVISO] Chave {settings.AI_PROVIDER} {mascarar_chave(chave)} banida (autenticação inválida).")
+                else:
+                    print(f"[AVISO] Chave {settings.AI_PROVIDER} {mascarar_chave(chave)} com cota estourada, tentando outra chave.")
+                resposta = None
     if resposta and response_mime_type == "application/json":
         return _so_o_json(resposta)
     return resposta

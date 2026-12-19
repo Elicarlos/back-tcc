@@ -26,6 +26,7 @@ async def analisar_competencia_1(texto: str, erros_languagetool: List[Dict]) -> 
     2. Desvios: Erros de convenção da escrita (ortografia, acentuação, hífen, maiúsculas/minúsculas), desvios gramaticais (concordância, regência, pontuação, crase, paralelismo), escolha de registro (marcas de oralidade/informalidade) e escolha de vocabulário (palavras imprecisas).
     3. Critério para Nota Máxima (200): Estrutura sintática excelente (no máximo uma falha de estrutura sintática) E no máximo 2 desvios gramaticais/ortográficos de natureza leve.
     4. Atribua uma das notas possíveis da grade do ENEM: 0, 40, 80, 120, 160 ou 200.
+    5. trechos_marcados: cite até 3 trechos (CÓPIA EXATA, caractere por caractere, do texto acima) que mais pesaram contra a nota, cada um com um comentário curto do que há de errado nele. Se a nota for 200, pode ser uma lista vazia.
 
     Responda APENAS com um objeto JSON no seguinte formato:
     {{
@@ -34,7 +35,10 @@ async def analisar_competencia_1(texto: str, erros_languagetool: List[Dict]) -> 
         "detalhes": {{
             "estrutura_sintatica_nivel": "excelente" | "boa" | "regular" | "deficiente",
             "falhas_sintaticas": ["exemplo de truncamento ou justaposição no texto"],
-            "desvios": ["exemplo de desvio encontrado no texto"]
+            "desvios": ["exemplo de desvio encontrado no texto"],
+            "trechos_marcados": [
+                {{"trecho": "cópia exata de um trecho do texto", "comentario": "o que está errado nesse trecho"}}
+            ]
         }}
     }}
     """
@@ -66,6 +70,7 @@ async def analisar_competencia_2(texto: str, tema: Optional[str] = None) -> Dict
     2. Tipologia Textual: Verifique se o texto é dissertativo-argumentativo em prosa, contendo introdução, desenvolvimento/argumentação e conclusão com proporções adequadas. Partes muito curtas são chamadas de "embrionárias" e penalizadas. Traços de narração constantes impedem notas altas.
     3. Repertório Sociocultural: Verifique informações externas (citações, dados históricos, livros, filmes, filosofia, etc.) trazidas. A nota alta exige que o repertório seja LEGITIMADO (respaldado em áreas do conhecimento científico/cultural e que extrapola os textos motivadores), PERTINENTE (relacionado ao tema) e com USO PRODUTIVO (vinculado à argumentação do participante).
     4. Atribua uma das notas possíveis da grade do ENEM: 0, 40, 80, 120, 160 ou 200.
+    5. trechos_marcados: cite até 3 trechos (CÓPIA EXATA, caractere por caractere, do texto acima) que mais pesaram contra a nota (tangenciamento, parte embrionária, repertório fraco etc.), cada um com um comentário curto. Se a nota for 200, pode ser uma lista vazia.
 
     Responda APENAS com um objeto JSON no seguinte formato:
     {{
@@ -82,6 +87,9 @@ async def analisar_competencia_2(texto: str, tema: Optional[str] = None) -> Dict
                     "produtivo": true | false,
                     "explicacao": "Breve explicação sobre a pertinência e produtividade deste repertório."
                 }}
+            ],
+            "trechos_marcados": [
+                {{"trecho": "cópia exata de um trecho do texto", "comentario": "o que está errado nesse trecho"}}
             ]
         }}
     }}
@@ -113,6 +121,7 @@ async def analisar_competencia_3(texto: str, tema: Optional[str] = None) -> Dict
     2. Desenvolvimento: Avalie o desdobramento e fundamentação das ideias e opiniões. Um bom desenvolvimento explica as ideias claramente, não deixando para o leitor a tarefa de adivinhar a relação entre os argumentos e o ponto de vista (evitando lacunas argumentativas).
     3. Regra de Nota Zero: A nota será zero caso o texto seja considerado apenas um aglomerado de palavras sem direção e que tangencia o tema.
     4. Atribua uma das notas possíveis da grade do ENEM: 0, 40, 80, 120, 160 ou 200.
+    5. trechos_marcados: cite até 3 trechos (CÓPIA EXATA, caractere por caractere, do texto acima) com lacunas argumentativas ou falhas no projeto de texto, cada um com um comentário curto. Se a nota for 200, pode ser uma lista vazia.
 
     Responda APENAS com um objeto JSON no seguinte formato:
     {{
@@ -120,7 +129,10 @@ async def analisar_competencia_3(texto: str, tema: Optional[str] = None) -> Dict
         "justificativa": "Justificativa clara baseada no projeto de texto estratégico e no aprofundamento ou lacunas do desenvolvimento dos argumentos.",
         "detalhes": {{
             "projeto_texto": "estrategico" | "com_falhas" | "inexistente",
-            "desenvolvimento": "excelente" | "bom" | "regular" | "lacunar"
+            "desenvolvimento": "excelente" | "bom" | "regular" | "lacunar",
+            "trechos_marcados": [
+                {{"trecho": "cópia exata de um trecho do texto", "comentario": "o que está errado nesse trecho"}}
+            ]
         }}
     }}
     """
@@ -148,6 +160,7 @@ async def analisar_competencia_4(texto: str) -> Dict:
     2. Repetições e Inadequações: Verifique se há repetições excessivas de conectivos próximos uns dos outros ou uso inadequado deles (ex: usar "portanto" em uma relação que exigiria "porém").
     3. Monobloco: Classifique se o texto foi escrito sem separação de parágrafos. Redações escritas em formato monobloco têm penalidade severa (não passam de nota baixa).
     4. Atribua uma das notas possíveis da grade do ENEM: 0, 40, 80, 120, 160 ou 200.
+    5. trechos_marcados: cite até 3 trechos (CÓPIA EXATA, caractere por caractere, do texto acima) com repetição ou inadequação de conectivos, cada um com um comentário curto. Se a nota for 200, pode ser uma lista vazia.
 
     Responda APENAS com um objeto JSON no seguinte formato:
     {{
@@ -158,7 +171,10 @@ async def analisar_competencia_4(texto: str) -> Dict:
             "coesao_interparagrafos": "excelente" | "boa" | "regular" | "insuficiente",
             "coesao_intraparagrafos": "excelente" | "boa" | "regular" | "insuficiente",
             "repeticoes_excessivas": ["conectivos repetidos desnecessariamente no texto"],
-            "inadequacoes": ["conectivos usados de forma inadequada"]
+            "inadequacoes": ["conectivos usados de forma inadequada"],
+            "trechos_marcados": [
+                {{"trecho": "cópia exata de um trecho do texto", "comentario": "o que está errado nesse trecho"}}
+            ]
         }}
     }}
     """
@@ -199,6 +215,7 @@ async def analisar_competencia_5(texto: str, tema: Optional[str] = None) -> Dict
        - Efeito: Para quê a ação será feita (consequência ou objetivo).
        - Detalhamento: Informação adicional, justificativa ou especificação a um dos quatro elementos anteriores.
     3. Atribua uma das notas possíveis da grade do ENEM: 0, 40, 80, 120, 160 ou 200.
+    4. trechos_marcados: cite até 3 trechos (CÓPIA EXATA, caractere por caractere, do texto acima) relevantes pra nota desta competência (elemento ausente, proposta vaga, problema de direitos humanos), cada um com um comentário curto. Se a nota for 200, pode ser uma lista vazia.
 
     Responda APENAS com um objeto JSON no seguinte formato:
     {{
@@ -206,6 +223,9 @@ async def analisar_competencia_5(texto: str, tema: Optional[str] = None) -> Dict
         "justificativa": "Justificativa detalhada sobre quais elementos foram encontrados na proposta de intervenção e a confirmação sobre o respeito aos direitos humanos.",
         "detalhes": {{
             "respeita_direitos_humanos": true | false,
+            "trechos_marcados": [
+                {{"trecho": "cópia exata de um trecho do texto", "comentario": "o que está errado nesse trecho"}}
+            ],
             "elementos_presentes": {{
                 "acao": {{
                     "presente": true | false,

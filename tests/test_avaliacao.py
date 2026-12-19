@@ -57,6 +57,32 @@ class Competencias(unittest.TestCase):
         with self.assertRaises(avaliacao.AnaliseIndisponivel):
             rodar(lambda p: None if "anulação total" in p else json.dumps(VALIDO))
 
+    def test_trechos_marcados_mal_formados_sao_descartados(self):
+        resposta = {
+            "nota": 160,
+            "justificativa": "ok",
+            "detalhes": {
+                "trechos_marcados": [
+                    {"trecho": "um trecho real", "comentario": "comentário real"},
+                    {"trecho": "", "comentario": "sem trecho não serve"},
+                    {"trecho": "trecho sem comentário"},
+                    "nem é um dict",
+                    None,
+                ]
+            },
+        }
+        valido = avaliacao.competencia_valida(resposta)
+        self.assertEqual(
+            valido["detalhes"]["trechos_marcados"],
+            [{"trecho": "um trecho real", "comentario": "comentário real"}],
+        )
+
+    def test_trechos_marcados_tem_teto(self):
+        muitos = [{"trecho": f"trecho {i}", "comentario": f"c{i}"} for i in range(20)]
+        resposta = {"nota": 160, "justificativa": "ok", "detalhes": {"trechos_marcados": muitos}}
+        valido = avaliacao.competencia_valida(resposta)
+        self.assertEqual(len(valido["detalhes"]["trechos_marcados"]), avaliacao.MAX_TRECHOS_MARCADOS)
+
     def test_tenta_de_novo_antes_de_desistir(self):
         vistas = []
 

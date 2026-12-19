@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 import database
 import models
@@ -6,6 +6,7 @@ import schemas
 from core.security import SEM_SENHA, obter_hash_senha, verificar_senha
 import httpx
 from core.config import settings
+from core.limiter import limiter
 from core.sessao import criar_token
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -17,7 +18,8 @@ def exigir_api_de_contas():
 
 
 @router.post("/register", response_model=schemas.UserResponse, dependencies=[Depends(exigir_api_de_contas)])
-def register_user(user_in: schemas.UserCreate, db: Session = Depends(database.get_db)):
+@limiter.limit("10/minute")
+def register_user(request: Request, user_in: schemas.UserCreate, db: Session = Depends(database.get_db)):
     db_user = db.query(models.User).filter(models.User.email == user_in.email).first()
     if db_user:
         raise HTTPException(status_code=400, detail="E-mail já cadastrado.")
@@ -36,7 +38,8 @@ def register_user(user_in: schemas.UserCreate, db: Session = Depends(database.ge
     return novo_usuario
 
 @router.post("/login", response_model=schemas.UserResponse, dependencies=[Depends(exigir_api_de_contas)])
-def login_user(login_in: schemas.UserLogin, db: Session = Depends(database.get_db)):
+@limiter.limit("10/minute")
+def login_user(request: Request, login_in: schemas.UserLogin, db: Session = Depends(database.get_db)):
     user = db.query(models.User).filter(models.User.email == login_in.email).first()
     if not user or not verificar_senha(login_in.password, user.password_hash):
         raise HTTPException(status_code=400, detail="E-mail ou senha incorretos.")
@@ -46,7 +49,8 @@ GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 
 
 @router.post("/google", response_model=schemas.UserResponse)
-async def google_login(google_in: schemas.UserGoogleLogin, db: Session = Depends(database.get_db)):
+@limiter.limit("20/minute")
+async def google_login(request: Request, google_in: schemas.UserGoogleLogin, db: Session = Depends(database.get_db)):
     """Valida o ID token do Google Identity Services e cria/recupera o aluno.
 
     Falha fechada: sem GOOGLE_CLIENT_ID configurado o login fica indisponível

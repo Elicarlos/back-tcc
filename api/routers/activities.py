@@ -18,8 +18,10 @@ def create_activity(
     turma = db.query(models.Classroom).filter_by(id=activity_in.classroom_id).first()
     if not turma:
         raise HTTPException(status_code=404, detail="Turma não encontrada.")
-    if turma.school_id != usuario.school_id:
-        raise HTTPException(status_code=403, detail="Essa turma não é da sua escola.")
+    eh_admin = usuario.email.lower() in settings.ADMIN_EMAILS
+    eh_dono = turma.created_by is None or turma.created_by == usuario.id
+    if not eh_admin and (turma.school_id != usuario.school_id or not eh_dono):
+        raise HTTPException(status_code=403, detail="Essa turma não é sua.")
 
     nova_atividade = models.Activity(
         theme=activity_in.theme,
@@ -37,7 +39,10 @@ def _pode_ver_turma(db: Session, usuario: models.User, classroom_id: int) -> boo
     if usuario.email.lower() in settings.ADMIN_EMAILS:
         return True
     if usuario.role == "teacher":
-        return bool(db.query(models.Classroom).filter_by(id=classroom_id, school_id=usuario.school_id).first())
+        turma = db.query(models.Classroom).filter_by(id=classroom_id, school_id=usuario.school_id).first()
+        if not turma:
+            return False
+        return turma.created_by is None or turma.created_by == usuario.id
     return usuario.classroom_id == classroom_id
 
 @router.get("/classroom/{classroom_id}", response_model=List[schemas.ActivityResponse])

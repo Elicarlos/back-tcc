@@ -32,6 +32,7 @@ def create_classroom(
         name=classroom_in.name,
         school_id=classroom_in.school_id,
         invite_code=_gerar_invite_code(db),
+        created_by=usuario.id,
     )
     db.add(nova_turma)
     db.commit()
@@ -51,7 +52,11 @@ def list_classrooms_by_school(
     eh_admin = usuario.email.lower() in settings.ADMIN_EMAILS
     if not eh_admin and usuario.school_id != school_id:
         raise HTTPException(status_code=403, detail="Você só pode ver as turmas da sua própria escola.")
-    return db.query(models.Classroom).filter(models.Classroom.school_id == school_id).all()
+    query = db.query(models.Classroom).filter(models.Classroom.school_id == school_id)
+    if not eh_admin:
+        # Turma sem dono registrado (dado antigo) ainda aparece pro professor da escola, pra não sumir do nada.
+        query = query.filter((models.Classroom.created_by == usuario.id) | (models.Classroom.created_by.is_(None)))
+    return query.all()
 
 @router.post("/join", response_model=schemas.ClassroomResponse)
 def join_classroom(

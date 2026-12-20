@@ -28,7 +28,11 @@ def _eh_professor_da_turma(db: Session, usuario: models.User, classroom_id: int)
         return True
     if usuario.role != "teacher":
         return False
-    return bool(db.query(models.Classroom).filter_by(id=classroom_id, school_id=usuario.school_id).first())
+    turma = db.query(models.Classroom).filter_by(id=classroom_id, school_id=usuario.school_id).first()
+    if not turma:
+        return False
+    # Turma sem dono registrado (dado antigo): qualquer professor da escola ainda pode mexer.
+    return turma.created_by is None or turma.created_by == usuario.id
 
 
 @router.post("", response_model=schemas.EssayDetailResponse)

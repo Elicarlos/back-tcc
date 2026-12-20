@@ -45,10 +45,12 @@ class Classroom(Base):
     school_id = Column(Integer, ForeignKey("schools.id", ondelete="CASCADE"), nullable=False)
     # Código que o professor compartilha com a turma: o aluno usa pra entrar nela (ver classrooms.join_classroom).
     invite_code = Column(String, unique=True, index=True, nullable=False)
+    # Professor que criou a turma: só ele (ou o admin) mexe nela — outro professor da mesma escola não vê/edita.
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     school = relationship("School", back_populates="classrooms")
-    users = relationship("User", back_populates="classroom")
+    users = relationship("User", back_populates="classroom", foreign_keys="User.classroom_id")
     activities = relationship("Activity", back_populates="classroom", cascade="all, delete-orphan")
 
 
@@ -67,7 +69,7 @@ class User(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     school = relationship("School", back_populates="users")
-    classroom = relationship("Classroom", back_populates="users")
+    classroom = relationship("Classroom", back_populates="users", foreign_keys=[classroom_id])
     essays = relationship("Essay", back_populates="student", cascade="all, delete-orphan")
 
 

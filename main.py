@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from sqlalchemy import inspect, text
 import uvicorn
 import database
 import models
@@ -38,12 +39,32 @@ app.add_middleware(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+def _adicionar_colunas_que_faltam():
+    """create_all cria tabela que não existe, mas nunca altera uma que já existe: quem ganhou coluna
+    nova no models.py (ex.: essays.photo_url) não a recebe num banco onde a tabela já existia."""
+    inspetor = inspect(database.engine)
+    tabelas_faltando = {
+        "essays": {"photo_url": "VARCHAR", "activity_context": "TEXT"},
+        "classrooms": {"invite_code": "VARCHAR"},
+    }
+    with database.engine.begin() as conexao:
+        for tabela, faltando in tabelas_faltando.items():
+            if not inspetor.has_table(tabela):
+                continue
+            colunas = {c["name"] for c in inspetor.get_columns(tabela)}
+            for nome, tipo in faltando.items():
+                if nome not in colunas:
+                    conexao.execute(text(f"ALTER TABLE {tabela} ADD COLUMN {nome} {tipo}"))
+                    print(f"✓ Coluna {tabela}.{nome} criada.")
+
+
 @app.on_event("startup")
 async def startup_event():
     try:
         models.Base.metadata.create_all(bind=database.engine)
+        _adicionar_colunas_que_faltam()
         print("✓ Tabelas do banco de dados criadas com sucesso.")
-        
+
         db_session = database.SessionLocal()
         try:
             sincronizar_temas(db_session)
@@ -131,14 +152,14 @@ app.include_router(auth.router)
 app.include_router(themes.router)
 app.include_router(analysis.router)
 app.include_router(transcribe.router)
+app.include_router(essays.router)
 
-# Rotas de conta (sem autenticação própria): só com ENABLE_ACCOUNT_API=true.
-# O app atual é só do aluno e não as usa; abertas, qualquer pessoa leria redações por id.
+# Rotas de escolas/turmas/atividades (sem autenticação própria): só com ENABLE_ACCOUNT_API=true.
+# "Atividade" hoje só existe como link (sem tabela própria); abertas, qualquer um criaria escola/turma.
 if settings.ENABLE_ACCOUNT_API:
     app.include_router(schools.router)
     app.include_router(classrooms.router)
     app.include_router(activities.router)
-    app.include_router(essays.router)
 
 if __name__ == "__main__":
     print("Iniciando o servidor FastAPI... em http://0.0.0.0:8000")

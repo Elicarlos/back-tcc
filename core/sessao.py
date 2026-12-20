@@ -53,6 +53,13 @@ def exigir_admin(usuario: models.User = Depends(exigir_usuario)) -> models.User:
     return usuario
 
 
+def exigir_professor(usuario: models.User = Depends(exigir_usuario)) -> models.User:
+    """Professor é quem criou uma escola: role vira "teacher" nesse momento (ver schools.create_school)."""
+    if usuario.role != "teacher" and usuario.email.lower() not in settings.ADMIN_EMAILS:
+        raise HTTPException(status_code=403, detail="Essa ação é só para professores.")
+    return usuario
+
+
 def usar_ia(
     usuario: models.User = Depends(exigir_usuario),
     db: Session = Depends(database.get_db),

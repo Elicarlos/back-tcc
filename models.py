@@ -42,6 +42,8 @@ class Classroom(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
     school_id = Column(Integer, ForeignKey("schools.id", ondelete="CASCADE"), nullable=False)
+    # Código que o professor compartilha com a turma: o aluno usa pra entrar nela (ver classrooms.join_classroom).
+    invite_code = Column(String, unique=True, index=True, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     school = relationship("School", back_populates="classrooms")
@@ -129,6 +131,9 @@ class Essay(Base):
     score_total = Column(Integer, default=0, nullable=False)
     correction_json = Column(Text, nullable=True)
     teacher_notes = Column(Text, nullable=True)
+    photo_url = Column(String, nullable=True)
+    # Escola/turma/turno vindos do link da atividade (hoje só na URL, sem tabela própria ainda).
+    activity_context = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     student = relationship("User", back_populates="essays")

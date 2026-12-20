@@ -59,10 +59,14 @@ class ClassroomResponse(BaseModel):
     id: int
     name: str
     school_id: int
+    invite_code: str
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+class ClassroomJoin(BaseModel):
+    invite_code: str
 
 # Atividade
 class ActivityCreate(BaseModel):
@@ -70,7 +74,7 @@ class ActivityCreate(BaseModel):
     description: Optional[str] = None
     due_date: Optional[datetime] = None
     classroom_id: int
-    created_by: int
+    # created_by não vem do cliente: é sempre o professor da sessão (ver api/routers/activities.py).
 
 class ActivityResponse(BaseModel):
     id: int
@@ -86,8 +90,10 @@ class ActivityResponse(BaseModel):
 
 # Redação
 class EssayCreate(BaseModel):
-    student_id: int
+    # student_id não vem do cliente: é sempre o dono da sessão (ver api/routers/essays.py).
     activity_id: Optional[int] = None
+    # Escola/turma/turno do link da atividade, só pra exibição (ainda sem tabela própria).
+    activity_context: Optional[str] = None
     theme: str
     text: str
     score_c1: int = 0
@@ -112,6 +118,7 @@ class EssayResponse(BaseModel):
     score_c5: int
     score_total: int
     teacher_notes: Optional[str] = None
+    photo_url: Optional[str] = None
     created_at: datetime
 
     class Config:
@@ -121,6 +128,7 @@ class EssayDetailResponse(BaseModel):
     id: int
     student_id: int
     activity_id: Optional[int] = None
+    activity_context: Optional[str] = None
     theme: str
     text: str
     score_c1: int
@@ -131,6 +139,7 @@ class EssayDetailResponse(BaseModel):
     score_total: int
     correction_json: Optional[str] = None
     teacher_notes: Optional[str] = None
+    photo_url: Optional[str] = None
     created_at: datetime
 
     class Config:

@@ -1,5 +1,5 @@
 import json
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from typing import List, Dict
 import database
@@ -8,16 +8,28 @@ import schemas
 from services.ai_errors import detectar_erros_com_ia
 from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
 from services.text_service import text_service
+from services.storage_service import salvar_foto_redacao
 from core.config import settings
+from core.sessao import exigir_usuario
 
 router = APIRouter(prefix="/essays", tags=["essays"])
 
+TIPOS_ACEITOS = {"image/jpeg", "image/png", "image/webp"}
+TAMANHO_MAXIMO = 8 * 1024 * 1024
+
+
+def _eh_dono_ou_admin(essay: models.Essay, usuario: models.User) -> bool:
+    return essay.student_id == usuario.id or usuario.email.lower() in settings.ADMIN_EMAILS
+
+
 @router.post("", response_model=schemas.EssayDetailResponse)
-async def create_essay(essay_in: schemas.EssayCreate, db: Session = Depends(database.get_db)):
-    student = db.query(models.User).filter(models.User.id == essay_in.student_id).first()
-    if not student:
-        raise HTTPException(status_code=404, detail="Estudante não encontrado.")
-    
+async def create_essay(
+    essay_in: schemas.EssayCreate,
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
+    student = usuario
+
     # Impede envios sem nota manual se a IA estiver desativada no backend
     is_manual = (essay_in.score_c1 > 0 or essay_in.score_c2 > 0 or essay_in.score_c3 > 0 or essay_in.score_c4 > 0 or essay_in.score_c5 > 0)
     if not is_manual and (not settings.IA_DISPONIVEL):
@@ -132,8 +144,9 @@ async def create_essay(essay_in: schemas.EssayCreate, db: Session = Depends(data
     score_total = score_c1 + score_c2 + score_c3 + score_c4 + score_c5
 
     db_essay = models.Essay(
-        student_id=essay_in.student_id,
+        student_id=usuario.id,
         activity_id=essay_in.activity_id,
+        activity_context=essay_in.activity_context,
         theme=essay_in.theme,
         text=essay_in.text,
         score_c1=score_c1,
@@ -152,27 +165,90 @@ async def create_essay(essay_in: schemas.EssayCreate, db: Session = Depends(data
     db.refresh(db_essay)
     return db_essay
 
+
+@router.post("/{essay_id}/photo", response_model=schemas.EssayDetailResponse)
+async def upload_essay_photo(
+    essay_id: int,
+    image: UploadFile = File(...),
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
+    """Guarda a foto do caderno que originou esta entrega, pra conferência depois."""
+    essay = db.query(models.Essay).filter(models.Essay.id == essay_id).first()
+    if not essay:
+        raise HTTPException(status_code=404, detail="Redação não encontrada.")
+    if not _eh_dono_ou_admin(essay, usuario):
+        raise HTTPException(status_code=403, detail="Essa redação não é sua.")
+    if image.content_type not in TIPOS_ACEITOS:
+        raise HTTPException(status_code=400, detail="Envie uma foto em JPG, PNG ou WEBP.")
+
+    dados = await image.read(TAMANHO_MAXIMO + 1)
+    if len(dados) > TAMANHO_MAXIMO:
+        raise HTTPException(status_code=413, detail="A foto é grande demais (máximo de 8 MB).")
+    if not dados:
+        raise HTTPException(status_code=400, detail="A foto chegou vazia.")
+
+    try:
+        url = salvar_foto_redacao(dados, image.content_type, essay.student_id)
+    except Exception as erro:
+        print(f"[AVISO] Falha ao guardar foto da redação {essay_id}: {type(erro).__name__}")
+        url = None
+
+    if url:
+        essay.photo_url = url
+        db.commit()
+        db.refresh(essay)
+    return essay
+
+
 @router.get("/student/{student_id}", response_model=List[schemas.EssayResponse])
-def list_essays_by_student(student_id: int, db: Session = Depends(database.get_db)):
+def list_essays_by_student(
+    student_id: int,
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
+    if student_id != usuario.id and usuario.email.lower() not in settings.ADMIN_EMAILS:
+        raise HTTPException(status_code=403, detail="Você só pode ver as suas próprias redações.")
     return db.query(models.Essay).filter(models.Essay.student_id == student_id).order_by(models.Essay.created_at.desc()).all()
 
 @router.get("/classroom/{classroom_id}", response_model=List[schemas.EssayResponse])
-def list_essays_by_classroom(classroom_id: int, db: Session = Depends(database.get_db)):
+def list_essays_by_classroom(
+    classroom_id: int,
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
+    # Sem papel de professor real ainda: só administradores consultam por turma por enquanto.
+    if usuario.email.lower() not in settings.ADMIN_EMAILS:
+        raise HTTPException(status_code=403, detail="Apenas administradores podem consultar por turma.")
     return db.query(models.Essay).join(models.User, models.Essay.student_id == models.User.id).filter(models.User.classroom_id == classroom_id).order_by(models.Essay.created_at.desc()).all()
 
 @router.get("/{essay_id}", response_model=schemas.EssayDetailResponse)
-def get_essay_detail(essay_id: int, db: Session = Depends(database.get_db)):
+def get_essay_detail(
+    essay_id: int,
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
     essay = db.query(models.Essay).filter(models.Essay.id == essay_id).first()
     if not essay:
         raise HTTPException(status_code=404, detail="Redação não encontrada.")
+    if not _eh_dono_ou_admin(essay, usuario):
+        raise HTTPException(status_code=403, detail="Essa redação não é sua.")
     return essay
 
 @router.patch("/{essay_id}/notes", response_model=schemas.EssayDetailResponse)
-def update_essay_notes(essay_id: int, notes_in: Dict[str, str], db: Session = Depends(database.get_db)):
+def update_essay_notes(
+    essay_id: int,
+    notes_in: Dict[str, str],
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
     essay = db.query(models.Essay).filter(models.Essay.id == essay_id).first()
     if not essay:
         raise HTTPException(status_code=404, detail="Redação não encontrada.")
-    
+    # Nota do professor: até existir o papel de professor de verdade, só administradores.
+    if usuario.email.lower() not in settings.ADMIN_EMAILS:
+        raise HTTPException(status_code=403, detail="Apenas administradores podem anotar redações.")
+
     essay.teacher_notes = notes_in.get("teacher_notes", "")
     db.commit()
     db.refresh(essay)

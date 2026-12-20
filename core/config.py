@@ -44,9 +44,21 @@ class Settings:
     # Correções completas (com nota) que cada conta ganha ao entrar. Administradores não têm limite.
     CORRECOES_GRATIS: int = int(os.getenv("CORRECOES_GRATIS", "1"))
     ADMIN_EMAILS: tuple = tuple(e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip())
-    # Rotas de escolas/turmas/atividades/redações-por-conta não têm autenticação.
-    # Ficam desligadas até existir sessão de usuário (o app hoje é só do aluno).
+    # Rotas de escolas/turmas/atividades não têm autenticação própria: ficam desligadas até existir
+    # essa autenticação. /essays tem a sua (exige sessão) e por isso é ligada sempre, à parte desta chave.
     ENABLE_ACCOUNT_API: bool = os.getenv("ENABLE_ACCOUNT_API", "false").lower() == "true"
+
+    # S3 (ou compatível) pra guardar a foto da redação de quem entrega atividade escolar.
+    S3_ENDPOINT: str = os.getenv("S3_ENDPOINT", "")
+    S3_ACCESS_KEY: str = os.getenv("S3_ACCESS_KEY", "")
+    S3_SECRET_KEY: str = os.getenv("S3_SECRET_KEY", "")
+    S3_BUCKET_NAME: str = os.getenv("S3_BUCKET_NAME", "")
+    S3_REGION: str = os.getenv("S3_REGION", "us-east-1")
+    S3_PREFIX: str = os.getenv("S3_PREFIX", "escreva/redacoes").strip("/")
+
+    @property
+    def S3_DISPONIVEL(self) -> bool:
+        return bool(self.S3_ENDPOINT and self.S3_ACCESS_KEY and self.S3_SECRET_KEY and self.S3_BUCKET_NAME)
 
     def _do_provedor(self, sufixo: str) -> str:
         if self.AI_PROVIDER not in ("gemini", "anthropic", "openai"):

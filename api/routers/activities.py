@@ -1,20 +1,32 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
 import database
 import models
 import schemas
+from core.config import settings
+from core.sessao import exigir_professor, exigir_usuario
 
 router = APIRouter(prefix="/activities", tags=["activities"])
 
 @router.post("", response_model=schemas.ActivityResponse)
-def create_activity(activity_in: schemas.ActivityCreate, db: Session = Depends(database.get_db)):
+def create_activity(
+    activity_in: schemas.ActivityCreate,
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_professor),
+):
+    turma = db.query(models.Classroom).filter_by(id=activity_in.classroom_id).first()
+    if not turma:
+        raise HTTPException(status_code=404, detail="Turma não encontrada.")
+    if turma.school_id != usuario.school_id:
+        raise HTTPException(status_code=403, detail="Essa turma não é da sua escola.")
+
     nova_atividade = models.Activity(
         theme=activity_in.theme,
         description=activity_in.description,
         due_date=activity_in.due_date,
         classroom_id=activity_in.classroom_id,
-        created_by=activity_in.created_by
+        created_by=usuario.id,
     )
     db.add(nova_atividade)
     db.commit()
@@ -22,5 +34,16 @@ def create_activity(activity_in: schemas.ActivityCreate, db: Session = Depends(d
     return nova_atividade
 
 @router.get("/classroom/{classroom_id}", response_model=List[schemas.ActivityResponse])
-def list_activities_by_classroom(classroom_id: int, db: Session = Depends(database.get_db)):
+def list_activities_by_classroom(
+    classroom_id: int,
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
+    eh_admin = usuario.email.lower() in settings.ADMIN_EMAILS
+    eh_professor_da_turma = usuario.role == "teacher" and db.query(models.Classroom).filter_by(
+        id=classroom_id, school_id=usuario.school_id
+    ).first()
+    eh_aluno_da_turma = usuario.classroom_id == classroom_id
+    if not (eh_admin or eh_professor_da_turma or eh_aluno_da_turma):
+        raise HTTPException(status_code=403, detail="Você não faz parte dessa turma.")
     return db.query(models.Activity).filter(models.Activity.classroom_id == classroom_id).all()

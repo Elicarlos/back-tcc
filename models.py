@@ -1,3 +1,4 @@
+import json
 from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, JSON, Boolean, Date
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -150,6 +151,18 @@ class Essay(Base):
     @property
     def student_name(self):
         return self.student.name if self.student else None
+
+    @property
+    def ai_pendente(self):
+        """True enquanto só a passagem rápida (LanguageTool) rodou: a nota ainda vai mudar
+        quando a análise de IA terminar (ou pode nunca terminar, se ela falhar)."""
+        if not self.correction_json:
+            return False
+        try:
+            dados = json.loads(self.correction_json)
+        except (TypeError, ValueError):
+            return False
+        return not bool(dados.get("ai_analysis"))
 
 
 class Theme(Base):

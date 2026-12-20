@@ -5,7 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import models
-from services.temas import TEMAS_OFICIAIS, TITULOS_CORRIGIDOS, sincronizar_temas
+from services.temas import TEMAS_OFICIAIS, TITULOS_CORRIGIDOS, eh_tema_oficial, sincronizar_temas
 
 
 class Temas(unittest.TestCase):
@@ -42,6 +42,15 @@ class Temas(unittest.TestCase):
         db.commit()
         sincronizar_temas(db)
         self.assertFalse(db.query(models.Theme).filter_by(source="ENEM 2019").one().active)
+
+    def test_tema_do_enem_e_oficial(self):
+        self.assertTrue(eh_tema_oficial("ENEM 2024"))
+        self.assertTrue(eh_tema_oficial("enem 2024"))
+
+    def test_tema_sem_fonte_de_enem_nao_e_oficial(self):
+        self.assertFalse(eh_tema_oficial("Simulado 2026"))
+        self.assertFalse(eh_tema_oficial("Geral"))
+        self.assertFalse(eh_tema_oficial(None))
 
 
 if __name__ == "__main__":

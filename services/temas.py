@@ -29,6 +29,11 @@ TITULOS_CORRIGIDOS = {
 }
 
 
+def eh_tema_oficial(source: str | None) -> bool:
+    """Tema da biblioteca oficial do ENEM: categoria protegida, ninguém exclui (nem admin)."""
+    return bool(source) and source.strip().upper().startswith("ENEM ")
+
+
 def sincronizar_temas(db: Session) -> None:
     """Corrige títulos antigos e cadastra o que falta, sem mexer nos temas criados ou removidos por alguém."""
     por_titulo = {tema.title: tema for tema in db.query(models.Theme).all()}

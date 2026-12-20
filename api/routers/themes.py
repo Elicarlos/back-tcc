@@ -5,6 +5,7 @@ import database
 import models
 import schemas
 from core.sessao import exigir_admin
+from services.temas import eh_tema_oficial
 
 router = APIRouter(prefix="/themes", tags=["themes"])
 
@@ -35,7 +36,9 @@ def delete_theme(theme_id: int, db: Session = Depends(database.get_db)):
     db_theme = db.query(models.Theme).filter(models.Theme.id == theme_id).first()
     if not db_theme:
         raise HTTPException(status_code=404, detail="Tema não encontrado.")
-    
+    if eh_tema_oficial(db_theme.source):
+        raise HTTPException(status_code=403, detail="Temas oficiais do ENEM não podem ser excluídos.")
+
     db_theme.active = False
     db.commit()
     return {"message": "Tema removido com sucesso."}

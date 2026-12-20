@@ -44,9 +44,9 @@ class Settings:
     # Correções completas (com nota) que cada conta ganha ao entrar. Administradores não têm limite.
     CORRECOES_GRATIS: int = int(os.getenv("CORRECOES_GRATIS", "1"))
     ADMIN_EMAILS: tuple = tuple(e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip())
-    # Rotas de escolas/turmas/atividades não têm autenticação própria: ficam desligadas até existir
-    # essa autenticação. /essays tem a sua (exige sessão) e por isso é ligada sempre, à parte desta chave.
-    ENABLE_ACCOUNT_API: bool = os.getenv("ENABLE_ACCOUNT_API", "false").lower() == "true"
+    # Rotas de escolas/turmas/atividades: cada uma já exige sessão e confere a própria escola/turma.
+    # Dá pra desligar (ex.: debugar algo sem elas) com ENABLE_ACCOUNT_API=false.
+    ENABLE_ACCOUNT_API: bool = os.getenv("ENABLE_ACCOUNT_API", "true").lower() == "true"
 
     # S3 (ou compatível) pra guardar a foto da redação de quem entrega atividade escolar.
     S3_ENDPOINT: str = os.getenv("S3_ENDPOINT", "")

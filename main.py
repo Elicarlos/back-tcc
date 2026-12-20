@@ -154,8 +154,7 @@ app.include_router(analysis.router)
 app.include_router(transcribe.router)
 app.include_router(essays.router)
 
-# Rotas de escolas/turmas/atividades (sem autenticação própria): só com ENABLE_ACCOUNT_API=true.
-# "Atividade" hoje só existe como link (sem tabela própria); abertas, qualquer um criaria escola/turma.
+# Rotas de escolas/turmas/atividades: cada uma exige sessão e confere a própria escola/turma.
 if settings.ENABLE_ACCOUNT_API:
     app.include_router(schools.router)
     app.include_router(classrooms.router)

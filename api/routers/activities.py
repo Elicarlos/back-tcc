@@ -33,17 +33,32 @@ def create_activity(
     db.refresh(nova_atividade)
     return nova_atividade
 
+def _pode_ver_turma(db: Session, usuario: models.User, classroom_id: int) -> bool:
+    if usuario.email.lower() in settings.ADMIN_EMAILS:
+        return True
+    if usuario.role == "teacher":
+        return bool(db.query(models.Classroom).filter_by(id=classroom_id, school_id=usuario.school_id).first())
+    return usuario.classroom_id == classroom_id
+
 @router.get("/classroom/{classroom_id}", response_model=List[schemas.ActivityResponse])
 def list_activities_by_classroom(
     classroom_id: int,
     db: Session = Depends(database.get_db),
     usuario: models.User = Depends(exigir_usuario),
 ):
-    eh_admin = usuario.email.lower() in settings.ADMIN_EMAILS
-    eh_professor_da_turma = usuario.role == "teacher" and db.query(models.Classroom).filter_by(
-        id=classroom_id, school_id=usuario.school_id
-    ).first()
-    eh_aluno_da_turma = usuario.classroom_id == classroom_id
-    if not (eh_admin or eh_professor_da_turma or eh_aluno_da_turma):
+    if not _pode_ver_turma(db, usuario, classroom_id):
         raise HTTPException(status_code=403, detail="Você não faz parte dessa turma.")
     return db.query(models.Activity).filter(models.Activity.classroom_id == classroom_id).all()
+
+@router.get("/{activity_id}", response_model=schemas.ActivityResponse)
+def get_activity(
+    activity_id: int,
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
+    atividade = db.query(models.Activity).filter_by(id=activity_id).first()
+    if not atividade:
+        raise HTTPException(status_code=404, detail="Atividade não encontrada.")
+    if not _pode_ver_turma(db, usuario, atividade.classroom_id):
+        raise HTTPException(status_code=403, detail="Você não faz parte dessa turma.")
+    return atividade

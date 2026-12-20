@@ -114,6 +114,14 @@ class Activity(Base):
     creator = relationship("User")
     essays = relationship("Essay", back_populates="activity", cascade="all, delete-orphan")
 
+    @property
+    def classroom_name(self):
+        return self.classroom.name if self.classroom else None
+
+    @property
+    def school_name(self):
+        return self.classroom.school.name if self.classroom and self.classroom.school else None
+
 
 class Essay(Base):
     __tablename__ = "essays"
@@ -138,6 +146,10 @@ class Essay(Base):
 
     student = relationship("User", back_populates="essays")
     activity = relationship("Activity", back_populates="essays")
+
+    @property
+    def student_name(self):
+        return self.student.name if self.student else None
 
 
 class Theme(Base):

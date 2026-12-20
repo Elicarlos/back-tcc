@@ -22,6 +22,14 @@ def _eh_dono_ou_admin(essay: models.Essay, usuario: models.User) -> bool:
     return essay.student_id == usuario.id or usuario.email.lower() in settings.ADMIN_EMAILS
 
 
+def _eh_professor_da_turma(db: Session, usuario: models.User, classroom_id: int) -> bool:
+    if usuario.email.lower() in settings.ADMIN_EMAILS:
+        return True
+    if usuario.role != "teacher":
+        return False
+    return bool(db.query(models.Classroom).filter_by(id=classroom_id, school_id=usuario.school_id).first())
+
+
 @router.post("", response_model=schemas.EssayDetailResponse)
 async def create_essay(
     essay_in: schemas.EssayCreate,
@@ -217,9 +225,8 @@ def list_essays_by_classroom(
     db: Session = Depends(database.get_db),
     usuario: models.User = Depends(exigir_usuario),
 ):
-    # Sem papel de professor real ainda: só administradores consultam por turma por enquanto.
-    if usuario.email.lower() not in settings.ADMIN_EMAILS:
-        raise HTTPException(status_code=403, detail="Apenas administradores podem consultar por turma.")
+    if not _eh_professor_da_turma(db, usuario, classroom_id):
+        raise HTTPException(status_code=403, detail="Você não é professor dessa turma.")
     return db.query(models.Essay).join(models.User, models.Essay.student_id == models.User.id).filter(models.User.classroom_id == classroom_id).order_by(models.Essay.created_at.desc()).all()
 
 @router.get("/{essay_id}", response_model=schemas.EssayDetailResponse)
@@ -245,11 +252,35 @@ def update_essay_notes(
     essay = db.query(models.Essay).filter(models.Essay.id == essay_id).first()
     if not essay:
         raise HTTPException(status_code=404, detail="Redação não encontrada.")
-    # Nota do professor: até existir o papel de professor de verdade, só administradores.
-    if usuario.email.lower() not in settings.ADMIN_EMAILS:
-        raise HTTPException(status_code=403, detail="Apenas administradores podem anotar redações.")
+    if not essay.student or not _eh_professor_da_turma(db, usuario, essay.student.classroom_id):
+        raise HTTPException(status_code=403, detail="Você não é professor dessa turma.")
 
     essay.teacher_notes = notes_in.get("teacher_notes", "")
+    db.commit()
+    db.refresh(essay)
+    return essay
+
+
+@router.patch("/{essay_id}", response_model=schemas.EssayDetailResponse)
+def update_essay_content(
+    essay_id: int,
+    essay_in: schemas.EssayUpdate,
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
+    """Atualiza a entrega já enviada (ex.: a nota melhora quando a análise por IA termina depois)."""
+    essay = db.query(models.Essay).filter(models.Essay.id == essay_id).first()
+    if not essay:
+        raise HTTPException(status_code=404, detail="Redação não encontrada.")
+    if essay.student_id != usuario.id:
+        raise HTTPException(status_code=403, detail="Essa redação não é sua.")
+
+    dados = essay_in.model_dump(exclude_unset=True)
+    for campo, valor in dados.items():
+        setattr(essay, campo, valor)
+    if any(campo.startswith("score_c") for campo in dados):
+        essay.score_total = essay.score_c1 + essay.score_c2 + essay.score_c3 + essay.score_c4 + essay.score_c5
+
     db.commit()
     db.refresh(essay)
     return essay

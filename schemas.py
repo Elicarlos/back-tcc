@@ -82,6 +82,8 @@ class ActivityResponse(BaseModel):
     description: Optional[str] = None
     due_date: Optional[datetime] = None
     classroom_id: int
+    classroom_name: Optional[str] = None
+    school_name: Optional[str] = None
     created_by: int
     created_at: datetime
 
@@ -108,6 +110,7 @@ class EssayCreate(BaseModel):
 class EssayResponse(BaseModel):
     id: int
     student_id: int
+    student_name: Optional[str] = None
     activity_id: Optional[int] = None
     theme: str
     text: str
@@ -124,9 +127,19 @@ class EssayResponse(BaseModel):
     class Config:
         from_attributes = True
 
+class EssayUpdate(BaseModel):
+    text: Optional[str] = None
+    score_c1: Optional[int] = None
+    score_c2: Optional[int] = None
+    score_c3: Optional[int] = None
+    score_c4: Optional[int] = None
+    score_c5: Optional[int] = None
+    correction_json: Optional[str] = None
+
 class EssayDetailResponse(BaseModel):
     id: int
     student_id: int
+    student_name: Optional[str] = None
     activity_id: Optional[int] = None
     activity_context: Optional[str] = None
     theme: str

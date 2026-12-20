@@ -245,7 +245,7 @@ def get_essay_detail(
 @router.patch("/{essay_id}/notes", response_model=schemas.EssayDetailResponse)
 def update_essay_notes(
     essay_id: int,
-    notes_in: Dict[str, str],
+    notes_in: schemas.EssayNotesUpdate,
     db: Session = Depends(database.get_db),
     usuario: models.User = Depends(exigir_usuario),
 ):
@@ -255,7 +255,11 @@ def update_essay_notes(
     if not essay.student or not _eh_professor_da_turma(db, usuario, essay.student.classroom_id):
         raise HTTPException(status_code=403, detail="Você não é professor dessa turma.")
 
-    essay.teacher_notes = notes_in.get("teacher_notes", "")
+    dados = notes_in.model_dump(exclude_unset=True)
+    if "teacher_notes" in dados:
+        essay.teacher_notes = dados["teacher_notes"] or ""
+    if "teacher_marks" in dados:
+        essay.teacher_marks = dados["teacher_marks"]
     db.commit()
     db.refresh(essay)
     return essay

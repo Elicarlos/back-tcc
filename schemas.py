@@ -121,6 +121,7 @@ class EssayResponse(BaseModel):
     score_c5: int
     score_total: int
     teacher_notes: Optional[str] = None
+    teacher_marks: Optional[str] = None
     photo_url: Optional[str] = None
     ai_pendente: bool = False
     created_at: datetime
@@ -153,12 +154,19 @@ class EssayDetailResponse(BaseModel):
     score_total: int
     correction_json: Optional[str] = None
     teacher_notes: Optional[str] = None
+    teacher_marks: Optional[str] = None
     photo_url: Optional[str] = None
     ai_pendente: bool = False
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class EssayNotesUpdate(BaseModel):
+    teacher_notes: Optional[str] = None
+    # JSON de [{id, trecho, comentario}], serializado pelo cliente.
+    teacher_marks: Optional[str] = None
 
 
 # Temas

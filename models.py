@@ -140,6 +140,8 @@ class Essay(Base):
     score_total = Column(Integer, default=0, nullable=False)
     correction_json = Column(Text, nullable=True)
     teacher_notes = Column(Text, nullable=True)
+    # Lista JSON de {id, trecho, comentario}: trechos específicos que o professor marcou no texto.
+    teacher_marks = Column(Text, nullable=True)
     photo_url = Column(String, nullable=True)
     # Escola/turma/turno vindos do link da atividade (hoje só na URL, sem tabela própria ainda).
     activity_context = Column(Text, nullable=True)

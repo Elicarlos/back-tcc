@@ -1,6 +1,6 @@
 from typing import Dict, List, Optional
 from core.config import settings
-from services.avaliacao import AnaliseIndisponivel, competencia_valida, pedir_avaliacao
+from services.avaliacao import AnaliseIndisponivel, competencia_valida, competencia_v_valida, pedir_avaliacao
 
 async def analisar_competencia_1(texto: str, erros_languagetool: List[Dict]) -> Dict:
     """
@@ -217,6 +217,7 @@ async def analisar_competencia_5(texto: str, tema: Optional[str] = None) -> Dict
        - Detalhamento: Informação adicional, justificativa ou especificação a um dos quatro elementos anteriores.
     3. Atribua uma das notas possíveis da grade do ENEM: 0, 40, 80, 120, 160 ou 200 — resultado direto da contagem de elementos presentes (nunca 0 só porque a proposta é incompleta ou informal).
     4. trechos_marcados: cite até 3 trechos (CÓPIA EXATA, caractere por caractere, do texto acima) relevantes pra nota desta competência (elemento ausente, proposta vaga, problema de direitos humanos), cada um com um comentário curto. Se a nota for 200, pode ser uma lista vazia.
+    5. IMPORTANTE sobre o campo "justificativa": decida sua análise primeiro e escreva só a conclusão final, pronta pra um aluno ler. NUNCA exponha o processo de raciocínio (proibido escrever algo como "analisando...", "reavaliando os trechos...", "mas estritamente mapeando os 5 elementos..."). A contagem de elementos mencionada na prosa da justificativa tem que ser exatamente igual à contagem marcada em "elementos_presentes" abaixo — nunca afirme um número de elementos no texto e marque uma quantidade diferente como "presente: true" na lista estruturada.
 
     Responda APENAS com um objeto JSON no seguinte formato:
     {{
@@ -253,4 +254,4 @@ async def analisar_competencia_5(texto: str, tema: Optional[str] = None) -> Dict
     }}
     """
 
-    return await pedir_avaliacao("Competência V", prompt, competencia_valida)
+    return await pedir_avaliacao("Competência V", prompt, competencia_v_valida)

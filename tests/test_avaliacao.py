@@ -83,6 +83,50 @@ class Competencias(unittest.TestCase):
         valido = avaliacao.competencia_valida(resposta)
         self.assertEqual(len(valido["detalhes"]["trechos_marcados"]), avaliacao.MAX_TRECHOS_MARCADOS)
 
+    def test_competencia_v_corrige_nota_pela_contagem_estruturada(self):
+        # Caso real (R13 do tcc-validacao): a IA relatou nota 160, mas marcou os 5
+        # elementos como presentes na lista estruturada — a nota deve seguir a lista.
+        resposta = {
+            "nota": 160,
+            "justificativa": "Foram contemplados 4 elementos válidos.",
+            "detalhes": {
+                "elementos_presentes": {
+                    "acao": {"presente": True, "trecho": "A criação de cotas"},
+                    "agente": {"presente": True, "trecho": "o Brasil"},
+                    "modo_meio": {"presente": True, "trecho": "por meio da criação de cotas"},
+                    "efeito": {"presente": True, "trecho": "para que..."},
+                    "detalhamento": {"presente": True, "trecho": "tendo mais representatividade"},
+                }
+            },
+        }
+        valido = avaliacao.competencia_v_valida(resposta)
+        self.assertEqual(valido["nota"], 200)
+
+    def test_competencia_v_conta_so_elementos_presentes(self):
+        resposta = {
+            "nota": 40,
+            "justificativa": "ok",
+            "detalhes": {
+                "elementos_presentes": {
+                    "acao": {"presente": True},
+                    "agente": {"presente": True},
+                    "modo_meio": {"presente": False},
+                    "efeito": {"presente": True},
+                    "detalhamento": {"presente": False},
+                }
+            },
+        }
+        valido = avaliacao.competencia_v_valida(resposta)
+        self.assertEqual(valido["nota"], 120)
+
+    def test_competencia_v_sem_elementos_presentes_mantem_nota_da_ia(self):
+        resposta = {"nota": 80, "justificativa": "ok", "detalhes": {}}
+        valido = avaliacao.competencia_v_valida(resposta)
+        self.assertEqual(valido["nota"], 80)
+
+    def test_competencia_v_respostas_invalidas_continuam_rejeitadas(self):
+        self.assertIsNone(avaliacao.competencia_v_valida({"nota": 150, "justificativa": "x"}))
+
     def test_tenta_de_novo_antes_de_desistir(self):
         vistas = []
 

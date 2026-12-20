@@ -142,6 +142,8 @@ class Essay(Base):
     teacher_notes = Column(Text, nullable=True)
     # Lista JSON de {id, trecho, comentario}: trechos específicos que o professor marcou no texto.
     teacher_marks = Column(Text, nullable=True)
+    # Liga quando o professor salva nota/marcação; o aluno desliga ao abrir a redação (sininho).
+    teacher_feedback_unread = Column(Boolean, default=False, nullable=False)
     photo_url = Column(String, nullable=True)
     # Escola/turma/turno vindos do link da atividade (hoje só na URL, sem tabela própria ainda).
     activity_context = Column(Text, nullable=True)

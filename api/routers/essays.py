@@ -263,6 +263,25 @@ def update_essay_notes(
         essay.teacher_notes = dados["teacher_notes"] or ""
     if "teacher_marks" in dados:
         essay.teacher_marks = dados["teacher_marks"]
+    essay.teacher_feedback_unread = True
+    db.commit()
+    db.refresh(essay)
+    return essay
+
+
+@router.patch("/{essay_id}/feedback-lido", response_model=schemas.EssayDetailResponse)
+def marcar_feedback_como_lido(
+    essay_id: int,
+    db: Session = Depends(database.get_db),
+    usuario: models.User = Depends(exigir_usuario),
+):
+    essay = db.query(models.Essay).filter(models.Essay.id == essay_id).first()
+    if not essay:
+        raise HTTPException(status_code=404, detail="Redação não encontrada.")
+    if not _eh_dono_ou_admin(essay, usuario):
+        raise HTTPException(status_code=403, detail="Essa redação não é sua.")
+
+    essay.teacher_feedback_unread = False
     db.commit()
     db.refresh(essay)
     return essay

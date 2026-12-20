@@ -122,6 +122,7 @@ class EssayResponse(BaseModel):
     score_total: int
     teacher_notes: Optional[str] = None
     teacher_marks: Optional[str] = None
+    teacher_feedback_unread: bool = False
     photo_url: Optional[str] = None
     ai_pendente: bool = False
     created_at: datetime
@@ -155,6 +156,7 @@ class EssayDetailResponse(BaseModel):
     correction_json: Optional[str] = None
     teacher_notes: Optional[str] = None
     teacher_marks: Optional[str] = None
+    teacher_feedback_unread: bool = False
     photo_url: Optional[str] = None
     ai_pendente: bool = False
     created_at: datetime

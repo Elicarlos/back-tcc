@@ -11,6 +11,7 @@ from services.text_service import text_service
 from services.storage_service import salvar_foto_redacao
 from core.config import settings
 from core.sessao import exigir_usuario
+from api.routers.analysis import recuo_de_paragrafo, sigla_conhecida
 
 router = APIRouter(prefix="/essays", tags=["essays"])
 
@@ -70,6 +71,8 @@ async def create_essay(
                 if response.status_code == 200:
                     data = response.json()
                     for match in data.get("matches", []):
+                        if recuo_de_paragrafo(match, essay_in.text) or sigla_conhecida(match, essay_in.text):
+                            continue
                         formatted_match = {
                             "message": match.get("message", ""),
                             "replacements": match.get("replacements", []),

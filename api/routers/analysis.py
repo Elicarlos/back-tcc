@@ -20,6 +20,18 @@ def recuo_de_paragrafo(match: dict, texto: str) -> bool:
     return match.get("rule", {}).get("id") == "WHITESPACE_RULE" and (inicio == 0 or texto[inicio - 1 : inicio] == "\n")
 
 
+def sigla_conhecida(match: dict, texto: str) -> bool:
+    """Sigla (ex.: APAE, ENEM) que o LanguageTool não tem no dicionário e marca à toa como erro de
+    ortografia: sigla de verdade é toda maiúscula, então qualquer palavra nesse formato marcada como
+    erro é tratada como sigla, não erro — cobre qualquer sigla, não só uma lista fixa."""
+    if match.get("rule", {}).get("id") != "MORFOLOGIK_RULE_PT_BR":
+        return False
+    inicio = match.get("offset", 0)
+    fim = inicio + match.get("length", 0)
+    trecho = texto[inicio:fim]
+    return len(trecho) >= 2 and trecho.isalpha() and trecho.isupper()
+
+
 router = APIRouter(prefix="/v2", tags=["analysis"])
 
 @router.get("/admin/uso-tokens", dependencies=[Depends(exigir_admin)])
@@ -76,7 +88,7 @@ async def check_text(request_data: TextRequest, db: Session = Depends(database.g
         
         formatted_matches = []
         for match in data.get("matches", []):
-            if recuo_de_paragrafo(match, request_data.text):
+            if recuo_de_paragrafo(match, request_data.text) or sigla_conhecida(match, request_data.text):
                 continue
             formatted_match = {
                 "message": match.get("message", ""),
@@ -173,7 +185,7 @@ async def analyze_with_ai(
         
         formatted_matches = []
         for match in data.get("matches", []):
-            if recuo_de_paragrafo(match, request_data.text):
+            if recuo_de_paragrafo(match, request_data.text) or sigla_conhecida(match, request_data.text):
                 continue
             formatted_match = {
                 "message": match.get("message", ""),

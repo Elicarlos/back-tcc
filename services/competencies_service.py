@@ -202,19 +202,20 @@ async def analisar_competencia_5(texto: str, tema: Optional[str] = None) -> Dict
 
     Instruções de Avaliação da Competência V:
     1. Regras para Nota Zero (0) na Competência V:
-       A nota na Competência V deve ser obrigatoriamente 0 se:
-       - O candidato não apresentar nenhuma proposta de intervenção.
+       A nota na Competência V deve ser obrigatoriamente 0 APENAS se:
+       - O candidato não apresentar absolutamente nenhuma proposta de intervenção (nenhuma sugestão de ação, medida ou solução, nem mesmo vaga ou implícita).
        - A proposta for copiada integralmente dos textos motivadores.
        - A proposta elaborada não tiver nenhuma relação com o assunto/tema.
        - A intervenção sugerida desrespeitar de forma explícita e deliberada os Direitos Humanos (como incitar violência, tortura, agressão física, censura ou negar direitos fundamentais).
+       IMPORTANTE: uma proposta vaga, incompleta, sem agente explícito ou em voz passiva (ex.: "é necessário fazer X", "deveria haver mais fiscalização") NÃO é "nenhuma proposta" — ela existe e deve ser avaliada pela contagem de elementos abaixo, não zerada por estar incompleta. A nota 0 por "ausência de proposta" é para quando o texto genuinamente não sugere nenhuma ação/solução, não para penalizar uma proposta mal formulada ou parcial.
     2. Elementos da proposta (caso não se enquadre em Nota Zero):
-       A nota é calculada contando a presença de 5 elementos essenciais na proposta mais completa do texto (cada elemento presente soma 40 pontos, totalizando até 200):
+       A nota é calculada contando a presença de 5 elementos essenciais na proposta mais completa do texto (cada elemento presente soma 40 pontos, totalizando até 200). Avalie cada elemento de forma independente e com crédito parcial: mesmo sem um agente nomeado, se o texto já indica uma ação concreta (ex.: "o governo" implícito pelo contexto, ou mesmo só a ação em si), conte "Ação" como presente e dê crédito pelos demais elementos que aparecerem, ainda que a proposta como um todo seja simples:
        - Ação: O que deve ser feito na prática.
        - Agente: Quem vai executar a ação (Governo, mídia, escolas, sociedade, etc.).
        - Modo/Meio: Como ou por meio de que a ação será realizada.
        - Efeito: Para quê a ação será feita (consequência ou objetivo).
        - Detalhamento: Informação adicional, justificativa ou especificação a um dos quatro elementos anteriores.
-    3. Atribua uma das notas possíveis da grade do ENEM: 0, 40, 80, 120, 160 ou 200.
+    3. Atribua uma das notas possíveis da grade do ENEM: 0, 40, 80, 120, 160 ou 200 — resultado direto da contagem de elementos presentes (nunca 0 só porque a proposta é incompleta ou informal).
     4. trechos_marcados: cite até 3 trechos (CÓPIA EXATA, caractere por caractere, do texto acima) relevantes pra nota desta competência (elemento ausente, proposta vaga, problema de direitos humanos), cada um com um comentário curto. Se a nota for 200, pode ser uma lista vazia.
 
     Responda APENAS com um objeto JSON no seguinte formato:

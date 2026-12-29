@@ -35,7 +35,9 @@ def register_user(request: Request, user_in: schemas.UserCreate, db: Session = D
     db.add(novo_usuario)
     db.commit()
     db.refresh(novo_usuario)
-    return novo_usuario
+    result = schemas.UserResponse.model_validate(novo_usuario)
+    result.token = criar_token(novo_usuario.id)
+    return result
 
 @router.post("/login", response_model=schemas.UserResponse, dependencies=[Depends(exigir_api_de_contas)])
 @limiter.limit("10/minute")
@@ -43,7 +45,9 @@ def login_user(request: Request, login_in: schemas.UserLogin, db: Session = Depe
     user = db.query(models.User).filter(models.User.email == login_in.email).first()
     if not user or not verificar_senha(login_in.password, user.password_hash):
         raise HTTPException(status_code=400, detail="E-mail ou senha incorretos.")
-    return user
+    result = schemas.UserResponse.model_validate(user)
+    result.token = criar_token(user.id)
+    return result
 
 GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 

@@ -174,4 +174,3 @@ async def mark_image(image: UploadFile = File(...), trechos: str = Form(...)):
         resposta = None
 
     return {"marcacoes": ler_marcacoes(resposta, pedidos)}
-    return {"text": texto, "unreadable": texto.count(ILEGIVEL)}

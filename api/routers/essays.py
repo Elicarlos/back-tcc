@@ -23,6 +23,18 @@ def _eh_dono_ou_admin(essay: models.Essay, usuario: models.User) -> bool:
     return essay.student_id == usuario.id or usuario.email.lower() in settings.ADMIN_EMAILS
 
 
+def _pontuacao_da_correcao(correction_json: str | None) -> dict | None:
+    """Extrai a nota (c1..c5) de dentro de um correction_json, se ele realmente tiver uma
+    análise de IA embutida — pra nunca precisar confiar na nota que o cliente mandou solta."""
+    if not correction_json:
+        return None
+    try:
+        data = json.loads(correction_json)
+    except Exception:
+        return None
+    return (data.get("ai_competencies_analysis") or {}).get("pontuacao_estimada") or None
+
+
 def _eh_professor_da_turma(db: Session, usuario: models.User, classroom_id: int) -> bool:
     if usuario.email.lower() in settings.ADMIN_EMAILS:
         return True
@@ -43,8 +55,10 @@ async def create_essay(
 ):
     student = usuario
 
-    # Impede envios sem nota manual se a IA estiver desativada no backend
-    is_manual = (essay_in.score_c1 > 0 or essay_in.score_c2 > 0 or essay_in.score_c3 > 0 or essay_in.score_c4 > 0 or essay_in.score_c5 > 0)
+    # Nota manual (score_c* vindo do cliente) só é aceita de professor/admin — um aluno comum
+    # nunca pode se autoatribuir pontuação; a dele sempre vem da IA calculada aqui no servidor.
+    is_privileged = usuario.email.lower() in settings.ADMIN_EMAILS
+    is_manual = is_privileged and (essay_in.score_c1 > 0 or essay_in.score_c2 > 0 or essay_in.score_c3 > 0 or essay_in.score_c4 > 0 or essay_in.score_c5 > 0)
     if not is_manual and (not settings.IA_DISPONIVEL):
         raise HTTPException(
             status_code=503,
@@ -151,11 +165,14 @@ async def create_essay(
                 detail="A correção por IA falhou e não gerou pontuação para a redação. Verifique a configuração de IA no backend."
             )
 
-    score_c1 = essay_in.score_c1 if essay_in.score_c1 > 0 else c1
-    score_c2 = essay_in.score_c2 if essay_in.score_c2 > 0 else c2
-    score_c3 = essay_in.score_c3 if essay_in.score_c3 > 0 else c3
-    score_c4 = essay_in.score_c4 if essay_in.score_c4 > 0 else c4
-    score_c5 = essay_in.score_c5 if essay_in.score_c5 > 0 else c5
+    # A nota do cliente só vale quando foi um professor/admin que a mandou (is_manual já
+    # exige isso) — senão a nota da IA calculada acima sempre prevalece, mesmo que o
+    # aluno tenha enviado um score_c* (o app sempre manda sua própria estimativa local).
+    score_c1 = essay_in.score_c1 if (is_manual and essay_in.score_c1 > 0) else c1
+    score_c2 = essay_in.score_c2 if (is_manual and essay_in.score_c2 > 0) else c2
+    score_c3 = essay_in.score_c3 if (is_manual and essay_in.score_c3 > 0) else c3
+    score_c4 = essay_in.score_c4 if (is_manual and essay_in.score_c4 > 0) else c4
+    score_c5 = essay_in.score_c5 if (is_manual and essay_in.score_c5 > 0) else c5
     score_total = score_c1 + score_c2 + score_c3 + score_c4 + score_c5
 
     db_essay = models.Essay(
@@ -306,6 +323,15 @@ def update_essay_content(
         raise HTTPException(status_code=403, detail="Essa redação não é sua.")
 
     dados = essay_in.model_dump(exclude_unset=True)
+    is_privileged = usuario.email.lower() in settings.ADMIN_EMAILS
+    if not is_privileged and any(campo.startswith("score_c") for campo in dados):
+        # Aluno não manda a própria nota: ela é extraída do correction_json que ele mandou
+        # junto (a análise de IA de verdade) — sem isso embutido, a nota enviada é ignorada.
+        pontuacao = _pontuacao_da_correcao(dados.get("correction_json") or essay.correction_json)
+        for campo in ("score_c1", "score_c2", "score_c3", "score_c4", "score_c5"):
+            if campo in dados:
+                dados[campo] = pontuacao.get(campo.replace("score_", ""), 0) if pontuacao else getattr(essay, campo)
+
     for campo, valor in dados.items():
         setattr(essay, campo, valor)
     if any(campo.startswith("score_c") for campo in dados):

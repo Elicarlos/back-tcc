@@ -5,6 +5,8 @@ from datetime import datetime
 class TextRequest(BaseModel):
     text: str
     theme: Optional[str] = None
+    # "enem" (padrão) ou "concurso_dissertativa": qual régua de correção a IA usa.
+    format: str = "enem"
 
 # Autenticação e Usuário
 class UserCreate(BaseModel):
@@ -97,6 +99,7 @@ class EssayCreate(BaseModel):
     # Escola/turma/turno do link da atividade, só pra exibição (ainda sem tabela própria).
     activity_context: Optional[str] = None
     theme: str
+    format: str = "enem"
     text: str
     score_c1: int = 0
     score_c2: int = 0
@@ -113,6 +116,7 @@ class EssayResponse(BaseModel):
     student_name: Optional[str] = None
     activity_id: Optional[int] = None
     theme: str
+    format: str = "enem"
     text: str
     score_c1: int
     score_c2: int
@@ -146,6 +150,7 @@ class EssayDetailResponse(BaseModel):
     activity_id: Optional[int] = None
     activity_context: Optional[str] = None
     theme: str
+    format: str = "enem"
     text: str
     score_c1: int
     score_c2: int

@@ -133,6 +133,9 @@ class Essay(Base):
     student_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     activity_id = Column(Integer, ForeignKey("activities.id", ondelete="SET NULL"), nullable=True)
     theme = Column(String, nullable=False)
+    # "enem" (padrão) ou "concurso_dissertativa": muda só a régua de correção (prompt de IA e o
+    # que vai em correction_json) — score_c1..c5 seguem existindo só pra redação do ENEM.
+    format = Column(String, default="enem", nullable=False, server_default="enem")
     text = Column(Text, nullable=False)
     score_c1 = Column(Integer, default=0, nullable=False)
     score_c2 = Column(Integer, default=0, nullable=False)

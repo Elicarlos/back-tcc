@@ -12,6 +12,7 @@ from services.text_service import text_service
 from services.ai_errors import detectar_erros_com_ia
 from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
 from services.avaliacao import AnaliseIndisponivel
+from services.concurso_service import analisar_redacao_concurso_dissertativa
 
 
 def recuo_de_paragrafo(match: dict, texto: str) -> bool:
@@ -204,17 +205,29 @@ async def analyze_with_ai(
         num_erros = len(formatted_matches)
         
         print("Iniciando análise completa com IA...")
-        ai_analysis = await analisar_redacao_completa(request_data.text, formatted_matches, request_data.theme)
-        try:
-            ai_competencies_analysis = await analisar_redacao_completa_por_competencias(request_data.text, request_data.theme, formatted_matches)
-        except AnaliseIndisponivel:
-            ai_competencies_analysis = None  # sem avaliação completa não há nota da IA
-            reserva.devolver()  # e sem nota a correção não é cobrada
+        is_concurso = request_data.format == "concurso_dissertativa"
+
+        ai_analysis = None
+        ai_competencies_analysis = None
+        ai_criteria_analysis = None
+        if is_concurso:
+            try:
+                ai_criteria_analysis = await analisar_redacao_concurso_dissertativa(request_data.text, request_data.theme, formatted_matches)
+            except AnaliseIndisponivel:
+                ai_criteria_analysis = None
+                reserva.devolver()
+        else:
+            ai_analysis = await analisar_redacao_completa(request_data.text, formatted_matches, request_data.theme)
+            try:
+                ai_competencies_analysis = await analisar_redacao_completa_por_competencias(request_data.text, request_data.theme, formatted_matches)
+            except AnaliseIndisponivel:
+                ai_competencies_analysis = None  # sem avaliação completa não há nota da IA
+                reserva.devolver()  # e sem nota a correção não é cobrada
         llm_punctuation_suggestion = None
-        
-        if num_erros == 0:
+
+        if num_erros == 0 and not is_concurso:
             llm_punctuation_suggestion = await get_pontuacao_sugestao(request_data.text)
-        
+
         response_json = {
             "original_text": request_data.text,
             "corrections_found": num_erros,
@@ -222,8 +235,9 @@ async def analyze_with_ai(
             "llm_punctuation_suggestion": llm_punctuation_suggestion,
             "ai_analysis": ai_analysis,
             "ai_competencies_analysis": ai_competencies_analysis,
-            "ai_score_failed": ai_competencies_analysis is None,
-            "ai_used": bool(ai_analysis or ai_competencies_analysis or llm_punctuation_suggestion),
+            "ai_criteria_analysis": ai_criteria_analysis,
+            "ai_score_failed": (ai_criteria_analysis is None) if is_concurso else (ai_competencies_analysis is None),
+            "ai_used": bool(ai_analysis or ai_competencies_analysis or ai_criteria_analysis or llm_punctuation_suggestion),
             "ai_ready": num_erros == 0
         }
         

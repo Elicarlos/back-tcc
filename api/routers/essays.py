@@ -7,6 +7,7 @@ import models
 import schemas
 from services.ai_errors import detectar_erros_com_ia
 from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
+from services.concurso_service import analisar_redacao_concurso_dissertativa
 from services.text_service import text_service
 from services.storage_service import salvar_foto_redacao
 from core.config import settings
@@ -111,24 +112,34 @@ async def create_essay(
                 print(f"Erro em acentuação: {e}")
 
         num_erros = len(formatted_matches)
-        
+        is_concurso = essay_in.format == "concurso_dissertativa"
+
         ai_analysis = None
         ai_competencies_analysis = None
+        ai_criteria_analysis = None
         if settings.IA_DISPONIVEL:
-            try:
-                ai_analysis = await analisar_redacao_completa(essay_in.text, formatted_matches, essay_in.theme)
-            except Exception as e:
-                print(f"Erro IA antiga: {e}")
+            if is_concurso:
+                try:
+                    ai_criteria_analysis = await analisar_redacao_concurso_dissertativa(
+                        essay_in.text, essay_in.theme, formatted_matches
+                    )
+                except Exception as e:
+                    print(f"Erro IA concurso: {e}")
+            else:
+                try:
+                    ai_analysis = await analisar_redacao_completa(essay_in.text, formatted_matches, essay_in.theme)
+                except Exception as e:
+                    print(f"Erro IA antiga: {e}")
 
-            try:
-                ai_competencies_analysis = await analisar_redacao_completa_por_competencias(
-                    essay_in.text, essay_in.theme, formatted_matches
-                )
-            except Exception as e:
-                print(f"Erro IA competências: {e}")
+                try:
+                    ai_competencies_analysis = await analisar_redacao_completa_por_competencias(
+                        essay_in.text, essay_in.theme, formatted_matches
+                    )
+                except Exception as e:
+                    print(f"Erro IA competências: {e}")
 
         llm_punctuation_suggestion = None
-        if num_erros == 0 and settings.IA_DISPONIVEL:
+        if num_erros == 0 and settings.IA_DISPONIVEL and not is_concurso:
             try:
                 llm_punctuation_suggestion = await get_pontuacao_sugestao(essay_in.text)
             except Exception as e:
@@ -141,16 +152,34 @@ async def create_essay(
             "llm_punctuation_suggestion": llm_punctuation_suggestion,
             "ai_analysis": ai_analysis,
             "ai_competencies_analysis": ai_competencies_analysis,
-            "ai_used": bool(ai_analysis or ai_competencies_analysis or llm_punctuation_suggestion),
+            "ai_criteria_analysis": ai_criteria_analysis,
+            "ai_used": bool(ai_analysis or ai_competencies_analysis or ai_criteria_analysis or llm_punctuation_suggestion),
             "ai_ready": num_erros == 0
         }
 
+    is_concurso = essay_in.format == "concurso_dissertativa"
     c1, c2, c3, c4, c5 = 0, 0, 0, 0, 0
+    score_total = 0
     pontuacao_estimada = None
-    if correction_data and correction_data.get("ai_competencies_analysis"):
-        pontuacao_estimada = correction_data["ai_competencies_analysis"].get("pontuacao_estimada")
+    nota_concurso = None
+    if correction_data:
+        if is_concurso:
+            nota_concurso = correction_data.get("ai_criteria_analysis")
+        else:
+            if correction_data.get("ai_competencies_analysis"):
+                pontuacao_estimada = correction_data["ai_competencies_analysis"].get("pontuacao_estimada")
 
-    if pontuacao_estimada:
+    if is_concurso:
+        if nota_concurso and nota_concurso.get("nota_total") is not None:
+            # Nota do concurso é 0-100: normaliza pra 0-1000 em score_total pra ficar comparável
+            # com o ENEM nas listagens; score_c1..c5 não se aplicam a este formato.
+            score_total = round(nota_concurso["nota_total"] / 100 * 1000)
+        elif not is_manual:
+            raise HTTPException(
+                status_code=500,
+                detail="A correção por IA falhou e não gerou pontuação para a redação. Verifique a configuração de IA no backend."
+            )
+    elif pontuacao_estimada:
         # Se a redação foi anulada, a pontuação estimada já estará preenchida com zeros no ai_service
         c1 = pontuacao_estimada.get("c1", 0)
         c2 = pontuacao_estimada.get("c2", 0)
@@ -173,13 +202,15 @@ async def create_essay(
     score_c3 = essay_in.score_c3 if (is_manual and essay_in.score_c3 > 0) else c3
     score_c4 = essay_in.score_c4 if (is_manual and essay_in.score_c4 > 0) else c4
     score_c5 = essay_in.score_c5 if (is_manual and essay_in.score_c5 > 0) else c5
-    score_total = score_c1 + score_c2 + score_c3 + score_c4 + score_c5
+    if not is_concurso:
+        score_total = score_c1 + score_c2 + score_c3 + score_c4 + score_c5
 
     db_essay = models.Essay(
         student_id=usuario.id,
         activity_id=essay_in.activity_id,
         activity_context=essay_in.activity_context,
         theme=essay_in.theme,
+        format=essay_in.format,
         text=essay_in.text,
         score_c1=score_c1,
         score_c2=score_c2,

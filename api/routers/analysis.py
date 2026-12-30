@@ -13,6 +13,7 @@ from services.ai_errors import detectar_erros_com_ia
 from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
 from services.avaliacao import AnaliseIndisponivel
 from services.concurso_service import analisar_redacao_concurso_dissertativa
+from services.discursiva_service import analisar_questao_discursiva
 
 
 def recuo_de_paragrafo(match: dict, texto: str) -> bool:
@@ -206,15 +207,25 @@ async def analyze_with_ai(
         
         print("Iniciando análise completa com IA...")
         is_concurso = request_data.format == "concurso_dissertativa"
+        is_discursiva = request_data.format == "concurso_discursiva"
 
         ai_analysis = None
         ai_competencies_analysis = None
         ai_criteria_analysis = None
+        ai_checklist_analysis = None
         if is_concurso:
             try:
                 ai_criteria_analysis = await analisar_redacao_concurso_dissertativa(request_data.text, request_data.theme, formatted_matches)
             except AnaliseIndisponivel:
                 ai_criteria_analysis = None
+                reserva.devolver()
+        elif is_discursiva:
+            try:
+                ai_checklist_analysis = await analisar_questao_discursiva(
+                    request_data.text, request_data.theme, request_data.gabarito, formatted_matches
+                )
+            except AnaliseIndisponivel:
+                ai_checklist_analysis = None
                 reserva.devolver()
         else:
             ai_analysis = await analisar_redacao_completa(request_data.text, formatted_matches, request_data.theme)
@@ -225,8 +236,15 @@ async def analyze_with_ai(
                 reserva.devolver()  # e sem nota a correção não é cobrada
         llm_punctuation_suggestion = None
 
-        if num_erros == 0 and not is_concurso:
+        if num_erros == 0 and not is_concurso and not is_discursiva:
             llm_punctuation_suggestion = await get_pontuacao_sugestao(request_data.text)
+
+        if is_concurso:
+            ai_score_failed = ai_criteria_analysis is None
+        elif is_discursiva:
+            ai_score_failed = ai_checklist_analysis is None
+        else:
+            ai_score_failed = ai_competencies_analysis is None
 
         response_json = {
             "original_text": request_data.text,
@@ -236,8 +254,9 @@ async def analyze_with_ai(
             "ai_analysis": ai_analysis,
             "ai_competencies_analysis": ai_competencies_analysis,
             "ai_criteria_analysis": ai_criteria_analysis,
-            "ai_score_failed": (ai_criteria_analysis is None) if is_concurso else (ai_competencies_analysis is None),
-            "ai_used": bool(ai_analysis or ai_competencies_analysis or ai_criteria_analysis or llm_punctuation_suggestion),
+            "ai_checklist_analysis": ai_checklist_analysis,
+            "ai_score_failed": ai_score_failed,
+            "ai_used": bool(ai_analysis or ai_competencies_analysis or ai_criteria_analysis or ai_checklist_analysis or llm_punctuation_suggestion),
             "ai_ready": num_erros == 0
         }
         

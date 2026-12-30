@@ -8,6 +8,7 @@ import schemas
 from services.ai_errors import detectar_erros_com_ia
 from services.ai_service import analisar_redacao_completa, get_pontuacao_sugestao, analisar_redacao_completa_por_competencias
 from services.concurso_service import analisar_redacao_concurso_dissertativa
+from services.discursiva_service import analisar_questao_discursiva
 from services.text_service import text_service
 from services.storage_service import salvar_foto_redacao
 from core.config import settings
@@ -113,10 +114,12 @@ async def create_essay(
 
         num_erros = len(formatted_matches)
         is_concurso = essay_in.format == "concurso_dissertativa"
+        is_discursiva = essay_in.format == "concurso_discursiva"
 
         ai_analysis = None
         ai_competencies_analysis = None
         ai_criteria_analysis = None
+        ai_checklist_analysis = None
         if settings.IA_DISPONIVEL:
             if is_concurso:
                 try:
@@ -125,6 +128,13 @@ async def create_essay(
                     )
                 except Exception as e:
                     print(f"Erro IA concurso: {e}")
+            elif is_discursiva:
+                try:
+                    ai_checklist_analysis = await analisar_questao_discursiva(
+                        essay_in.text, essay_in.theme, essay_in.gabarito, formatted_matches
+                    )
+                except Exception as e:
+                    print(f"Erro IA discursiva: {e}")
             else:
                 try:
                     ai_analysis = await analisar_redacao_completa(essay_in.text, formatted_matches, essay_in.theme)
@@ -139,7 +149,7 @@ async def create_essay(
                     print(f"Erro IA competências: {e}")
 
         llm_punctuation_suggestion = None
-        if num_erros == 0 and settings.IA_DISPONIVEL and not is_concurso:
+        if num_erros == 0 and settings.IA_DISPONIVEL and not is_concurso and not is_discursiva:
             try:
                 llm_punctuation_suggestion = await get_pontuacao_sugestao(essay_in.text)
             except Exception as e:
@@ -153,27 +163,31 @@ async def create_essay(
             "ai_analysis": ai_analysis,
             "ai_competencies_analysis": ai_competencies_analysis,
             "ai_criteria_analysis": ai_criteria_analysis,
-            "ai_used": bool(ai_analysis or ai_competencies_analysis or ai_criteria_analysis or llm_punctuation_suggestion),
+            "ai_checklist_analysis": ai_checklist_analysis,
+            "ai_used": bool(ai_analysis or ai_competencies_analysis or ai_criteria_analysis or ai_checklist_analysis or llm_punctuation_suggestion),
             "ai_ready": num_erros == 0
         }
 
     is_concurso = essay_in.format == "concurso_dissertativa"
+    is_discursiva = essay_in.format == "concurso_discursiva"
     c1, c2, c3, c4, c5 = 0, 0, 0, 0, 0
     score_total = 0
     pontuacao_estimada = None
-    nota_concurso = None
+    nota_generica = None
     if correction_data:
         if is_concurso:
-            nota_concurso = correction_data.get("ai_criteria_analysis")
+            nota_generica = correction_data.get("ai_criteria_analysis")
+        elif is_discursiva:
+            nota_generica = correction_data.get("ai_checklist_analysis")
         else:
             if correction_data.get("ai_competencies_analysis"):
                 pontuacao_estimada = correction_data["ai_competencies_analysis"].get("pontuacao_estimada")
 
-    if is_concurso:
-        if nota_concurso and nota_concurso.get("nota_total") is not None:
-            # Nota do concurso é 0-100: normaliza pra 0-1000 em score_total pra ficar comparável
-            # com o ENEM nas listagens; score_c1..c5 não se aplicam a este formato.
-            score_total = round(nota_concurso["nota_total"] / 100 * 1000)
+    if is_concurso or is_discursiva:
+        if nota_generica and nota_generica.get("nota_total") is not None:
+            # Nota do concurso/discursiva é 0-100: normaliza pra 0-1000 em score_total pra ficar
+            # comparável com o ENEM nas listagens; score_c1..c5 não se aplicam a estes formatos.
+            score_total = round(nota_generica["nota_total"] / 100 * 1000)
         elif not is_manual:
             raise HTTPException(
                 status_code=500,
@@ -202,7 +216,7 @@ async def create_essay(
     score_c3 = essay_in.score_c3 if (is_manual and essay_in.score_c3 > 0) else c3
     score_c4 = essay_in.score_c4 if (is_manual and essay_in.score_c4 > 0) else c4
     score_c5 = essay_in.score_c5 if (is_manual and essay_in.score_c5 > 0) else c5
-    if not is_concurso:
+    if not is_concurso and not is_discursiva:
         score_total = score_c1 + score_c2 + score_c3 + score_c4 + score_c5
 
     db_essay = models.Essay(
